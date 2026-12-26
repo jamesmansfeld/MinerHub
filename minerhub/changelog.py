@@ -20,6 +20,41 @@ class ReleaseNotes:
 
 RELEASES: tuple[ReleaseNotes, ...] = (
     ReleaseNotes(
+        version="1.1.3",
+        title="Separate platform releases and background updates",
+        changes=(
+            "Separate Windows and Linux GitHub releases: Windows releases use tags like "
+            "v1.1.3-windows and contain a standalone MinerHub.exe only; Linux releases use tags "
+            "like v1.1.3-linux and contain an AppImage only. The updater now scans the release list "
+            "and only considers the matching platform tag and matching asset type (EXE for Windows, "
+            "AppImage for Linux); generic or mixed releases, zips, and wrong-platform assets are ignored.",
+            "Background auto-updates: startup and periodic checks download and verify the update in "
+            "the background, then install and restart automatically. Linux atomically replaces the "
+            "AppImage and relaunches it with the original command-line arguments; Windows stages the "
+            "new EXE, lets a hidden PowerShell helper swap it after exit, and relaunches it with the "
+            "original arguments.",
+            "Active mining sessions are preserved across an update restart: the old GUI closes without "
+            "stopping SRBMiner processes or Dendra containers, persists state/energy, and the new "
+            "version reattaches to running miners, PIDs/containers, logs, thermal protection and "
+            "the Mined this session baseline.",
+            "Automatic dependency installation on both platforms: SRBMiner-Multi is downloaded from "
+            "the official GitHub release with size/SHA-256 verification and extracted on first live "
+            "start on Windows/Linux; Dendra installs/clones missing Git, curl, ssh-keygen, bash, "
+            "Docker/Compose and the official kit using winget on Windows or apt-get/dnf/pacman via "
+            "root/pkexec/passwordless sudo on Linux, then reports any restart/elevation requirement.",
+            "The Dashboard is now vertically scrollable on both platforms whenever the window is "
+            "shorter than the dashboard content.",
+            "Coins that expose an identity now show a copiable Miner ID string (Dendra dm1... id) "
+            "on the Dashboard with a Copy button and in the Coins detail card.",
+            "Update availability is asset-type strict: Linux only offers an update when the Linux "
+            "release has an AppImage; Windows only offers one when the Windows release has an EXE.",
+            "Build/UI refinements carried in this release: Windows standalone EXE uses the same "
+            "Arimo/DejaVu fonts and Fusion styling as Linux, no console terminal flashes for "
+            "background probes, native AppUserModelID, PE version/manifest metadata, and optional "
+            "signtool signing support in windows/build.ps1.",
+        ),
+    ),
+    ReleaseNotes(
         version="1.1.2",
         title="Windows-only hotfix",
         changes=(

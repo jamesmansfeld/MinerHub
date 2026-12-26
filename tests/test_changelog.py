@@ -39,6 +39,19 @@ def test_upgrade_to_windows_only_hotfix(tmp_path):
     assert "1.1.1" not in text
 
 
+def test_upgrade_to_1_1_3_shows_detailed_platform_release_changelog(tmp_path):
+    changelog.mark_version_seen(tmp_path, "1.1.2")
+    releases = changelog.pending_releases(tmp_path, "1.1.3")
+    assert [release.version for release in releases] == ["1.1.3"]
+    text = changelog.format_release_notes(releases)
+    assert "MinerHub 1.1.3 - Separate platform releases and background updates" in text
+    assert "v1.1.3-windows" in text
+    assert "v1.1.3-linux" in text
+    assert "Background auto-updates" in text
+    assert "Active mining sessions are preserved" in text
+    assert "1.1.2" not in text
+
+
 def test_same_or_newer_seen_version_shows_nothing(tmp_path):
     changelog.mark_version_seen(tmp_path, "1.1.1")
     assert changelog.pending_releases(tmp_path, "1.1.1") == ()

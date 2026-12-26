@@ -20,6 +20,8 @@ from .process_utils import hidden_process_kwargs
 
 GITHUB_REPO = "jamesmansfeld/MinerHub"
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
+RELEASES_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases?per_page=100"
+PLATFORM_TAG_RE = re.compile(r"^[vV]?(\d+(?:\.\d+)*)-(windows|win|linux|appimage)$", re.IGNORECASE)
 USER_AGENT = f"MinerHub/{__version__}"
 DOWNLOAD_CHUNK = 256 * 1024
 MAX_EXTRACT_BYTES = 2 * 1024 * 1024 * 1024
@@ -93,7 +95,26 @@ try {
     Write-UpdateLog "update installed"
     if ($Relaunch -or ($RelaunchFlag -and (Test-Path -LiteralPath $RelaunchFlag))) {
         if (Test-Path -LiteralPath $CurrentExe) {
-            Start-Process -FilePath $CurrentExe
+            $argFile = Join-Path $PSScriptRoot "relaunch_args.json"
+            $startArgs = @()
+            if (Test-Path -LiteralPath $argFile) {
+                try {
+                    $parsedArgs = Get-Content -LiteralPath $argFile -Raw | ConvertFrom-Json
+                    if ($null -ne $parsedArgs) {
+                        $startArgs = @($parsedArgs)
+                    }
+                } catch {
+                }
+            }
+            if ($startArgs.Count -gt 0) {
+                $argLine = ($startArgs | ForEach-Object {
+                    $text = [string]$_
+                    if ($text -match '[\s"]') { '"' + ($text -replace '"', '\"') + '"' } else { $text }
+                }) -join " "
+                Start-Process -FilePath $CurrentExe -ArgumentList $argLine
+            } else {
+                Start-Process -FilePath $CurrentExe
+            }
             Write-UpdateLog "relaunched"
         }
     }
@@ -155,6 +176,7 @@ class WindowsUpdateStage:
     script_path: Path
     log_path: Path
     relaunch_flag: Path
+    relaunch_args_path: Path | None = None
 
 
 def parse_version(value: str) -> tuple[int, ...]:
@@ -185,10 +207,10 @@ def _request_headers() -> dict[str, str]:
     }
 
 
-def _read_json_response(request: urllib.request.Request, opener: Callable[..., Any]) -> dict[str, Any]:
+def _read_json(request: urllib.request.Request, opener: Callable[..., Any]) -> Any:
     try:
         with opener(request, timeout=15) as response:
-            raw = response.read(2 * 1024 * 1024)
+            raw = response.read(4 * 1024 * 1024)
     except urllib.error.HTTPError as exc:
         message = f"GitHub release request failed (HTTP {exc.code})"
         try:
@@ -204,27 +226,38 @@ def _read_json_response(request: urllib.request.Request, opener: Callable[..., A
     except OSError as exc:
         raise UpdateError(f"Cannot reach GitHub releases: {exc}") from exc
     try:
-        data = json.loads(raw.decode("utf-8"))
+        return json.loads(raw.decode("utf-8"))
     except (UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise UpdateError("GitHub release response is not valid JSON") from exc
+
+
+def _read_json_response(request: urllib.request.Request, opener: Callable[..., Any]) -> dict[str, Any]:
+    data = _read_json(request, opener)
     if not isinstance(data, dict):
         raise UpdateError("GitHub release response is malformed")
     return data
 
 
-def fetch_latest_release(
-    opener: Callable[..., Any] | None = None,
-    url: str = LATEST_RELEASE_URL,
-) -> ReleaseInfo:
-    open_fn = opener or urllib.request.urlopen
-    request = urllib.request.Request(url, headers=_request_headers(), method="GET")
-    data = _read_json_response(request, open_fn)
+def _platform_from_tag(tag: str) -> str | None:
+    match = PLATFORM_TAG_RE.match(tag.strip())
+    if not match:
+        return None
+    suffix = match.group(2).lower()
+    if suffix in ("windows", "win"):
+        return "windows"
+    if suffix in ("linux", "appimage"):
+        return "linux"
+    return None
+
+
+def _parse_release(data: dict[str, Any]) -> ReleaseInfo:
     tag = data.get("tag_name")
     if not isinstance(tag, str) or not tag.strip():
         raise UpdateError("GitHub release has no tag")
     tag = tag.strip()
     version = parse_version(tag)
-    version_text = tag.lstrip("vV")
+    match = PLATFORM_TAG_RE.match(tag)
+    version_text = match.group(1) if match else tag.lstrip("vV")
     assets: list[ReleaseAsset] = []
     for entry in data.get("assets") or []:
         if not isinstance(entry, dict):
@@ -252,6 +285,48 @@ def fetch_latest_release(
         published_at=str(data.get("published_at") or ""),
         assets=tuple(assets),
     )
+
+
+def fetch_latest_release(
+    opener: Callable[..., Any] | None = None,
+    url: str = LATEST_RELEASE_URL,
+) -> ReleaseInfo:
+    open_fn = opener or urllib.request.urlopen
+    request = urllib.request.Request(url, headers=_request_headers(), method="GET")
+    return _parse_release(_read_json_response(request, open_fn))
+
+
+def fetch_latest_platform_release(
+    platform: str | None = None,
+    opener: Callable[..., Any] | None = None,
+) -> ReleaseInfo | None:
+    plat = (platform or sys.platform).lower()
+    if plat.startswith("win"):
+        wanted = "windows"
+    elif plat.startswith("linux"):
+        wanted = "linux"
+    else:
+        return None
+    open_fn = opener or urllib.request.urlopen
+    request = urllib.request.Request(RELEASES_URL, headers=_request_headers(), method="GET")
+    data = _read_json(request, open_fn)
+    if not isinstance(data, list):
+        raise UpdateError("GitHub releases response is malformed")
+    best: ReleaseInfo | None = None
+    for entry in data:
+        if not isinstance(entry, dict):
+            continue
+        if entry.get("draft") or entry.get("prerelease"):
+            continue
+        tag = entry.get("tag_name")
+        if not isinstance(tag, str) or _platform_from_tag(tag) != wanted:
+            continue
+        release = _parse_release(entry)
+        if best is None or release.version > best.version:
+            best = release
+        elif release.version == best.version and release.published_at > best.published_at:
+            best = release
+    return best
 
 
 def choose_asset(
@@ -320,7 +395,9 @@ def check_for_update(
     platform: str | None = None,
     machine: str | None = None,
 ) -> UpdatePlan | None:
-    release = fetch_latest_release(opener=opener)
+    release = fetch_latest_platform_release(platform=platform, opener=opener)
+    if release is None:
+        return None
     current = parse_version(current_version)
     if release.version <= current:
         return None
@@ -485,6 +562,7 @@ def stage_windows_update(
     plan: UpdatePlan,
     staging_root: Path | None = None,
     opener: Callable[..., Any] | None = None,
+    relaunch_args: list[str] | None = None,
 ) -> WindowsUpdateStage:
     if plan.asset is None:
         raise UpdateError("The latest release has no Windows asset for this platform")
@@ -515,6 +593,11 @@ def stage_windows_update(
             os.replace(asset_path, exe_path)
         staged_path = exe_path
         mode = "exe"
+    relaunch_args_path = root / "relaunch_args.json"
+    relaunch_args_path.write_text(
+        json.dumps([str(arg) for arg in (relaunch_args or [])]),
+        encoding="utf-8",
+    )
     script_path = root / "apply_update.ps1"
     script_path.write_text(_WINDOWS_HELPER_SCRIPT, encoding="utf-8")
     return WindowsUpdateStage(
@@ -524,6 +607,7 @@ def stage_windows_update(
         script_path=script_path,
         log_path=root / "update.log",
         relaunch_flag=root / "relaunch.flag",
+        relaunch_args_path=relaunch_args_path,
     )
 
 
@@ -602,6 +686,7 @@ def perform_update(
     current_exe: Path | None = None,
     pid: int | None = None,
     staging_root: Path | None = None,
+    relaunch_args: list[str] | None = None,
 ) -> UpdateResult:
     if plan.asset is None:
         raise UpdateError("No update package is available for this platform")
@@ -635,7 +720,12 @@ def perform_update(
                 f"Cannot install update: {exe.parent} is not writable. "
                 "Move MinerHub to a writable folder or update manually."
             )
-        stage = stage_windows_update(plan, staging_root=staging_root, opener=opener)
+        stage = stage_windows_update(
+            plan,
+            staging_root=staging_root,
+            opener=opener,
+            relaunch_args=relaunch_args,
+        )
         launch_windows_helper(stage, current_exe=exe, pid=pid, relaunch=False)
         return UpdateResult(
             kind="windows",
@@ -644,7 +734,7 @@ def perform_update(
             relaunch_flag=stage.relaunch_flag,
             message=(
                 f"MinerHub {plan.release.version_text} has been downloaded. "
-                "Close MinerHub to finish installing it, or click the update button to restart automatically."
+                "MinerHub will restart automatically after the installer swaps the EXE."
             ),
         )
     raise UpdateError(

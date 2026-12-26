@@ -96,8 +96,8 @@ You can also start the GUI with `python -m minerhub.gui.app`.
 The Linux AppImage is a single executable file:
 
 ```bash
-chmod +x MinerHub-1.1.1-x86_64.AppImage
-./MinerHub-1.1.1-x86_64.AppImage
+chmod +x MinerHub-1.1.3-x86_64.AppImage
+./MinerHub-1.1.3-x86_64.AppImage
 ```
 
 It bundles the logo as the application icon and desktop entry metadata. The AppImage built for this release was built on Ubuntu 24.04 (glibc 2.39); rebuild it on an older base distribution if you need to support older glibc systems.
@@ -112,7 +112,7 @@ Windows releases ship a single standalone executable, not a zip:
 windows\MinerHub.exe
 ```
 
-Run it directly. Version 1.1.2 is a Windows-only hotfix for the standalone EXE. The EXE uses the Windows GUI subsystem, sets an explicit AppUserModelID, and launches every background probe/helper process (`docker compose`, `nvidia-smi`, `icacls`, the PowerShell updater) with `CREATE_NO_WINDOW` plus a hidden `STARTUPINFO`, so no console/terminal window flashes during periodic polling. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
+Run it directly. Version 1.1.3 contains the Windows standalone EXE hotfixes and background auto-update support. The EXE uses the Windows GUI subsystem, sets an explicit AppUserModelID, and launches every background probe/helper process (`docker compose`, `nvidia-smi`, `icacls`, the PowerShell updater) with `CREATE_NO_WINDOW` plus a hidden `STARTUPINFO`, so no console/terminal window flashes during periodic polling. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
 
 To rebuild the Windows executable on Windows (PowerShell, from the repository root):
 
@@ -155,7 +155,7 @@ MinerHub.AppDir/
 Package it with:
 
 ```bash
-ARCH=x86_64 appimagetool --no-appstream MinerHub.AppDir MinerHub-1.1.1-x86_64.AppImage
+ARCH=x86_64 appimagetool --no-appstream MinerHub.AppDir MinerHub-1.1.3-x86_64.AppImage
 ```
 
 ## Automatic dependency installation
@@ -184,35 +184,38 @@ When a coin is started in **live** mode and its required miner/tooling is missin
 
 ## Automatic updates
 
-Packaged builds check for newer releases from the public GitHub Releases API (`jamesmansfeld/MinerHub/releases/latest`). The check runs automatically about two seconds after startup and then every six hours. A clickable update control is always shown in the application header; in a source checkout it performs the same check on demand, while packaged builds also download and install automatically.
+Packaged builds check for newer releases from the public GitHub Releases API (`jamesmansfeld/MinerHub/releases`). The check runs automatically about two seconds after startup and then every six hours. A clickable update control is always shown in the application header; in a source checkout it performs the same check on demand, while packaged builds also download, install, verify, restart, and resume automatically in the background.
+
+### Separate Windows and Linux releases
+
+Windows and Linux artifacts are published as separate GitHub Releases:
+
+- **Windows release:** tag `v<version>-windows` (for example `v1.1.3-windows`) with a single standalone `MinerHub.exe` asset.
+- **Linux release:** tag `v<version>-linux` (for example `v1.1.3-linux`) with a single `MinerHub-<version>-x86_64.AppImage` asset.
+
+The updater reads `/repos/jamesmansfeld/MinerHub/releases?per_page=100`, ignores drafts and prereleases, and only considers releases whose tag has the platform suffix for the current operating system. It ignores generic/mixed `v1.2.0` releases, ignores Linux releases while running on Windows, ignores Windows releases while running on Linux, ignores zips entirely, and requires an `.AppImage` asset in the selected Linux release or an `.exe` asset in the selected Windows release. If no matching platform release with the right asset exists, the result is **no update available** (no misleading update prompt).
+
+### Background update, restart and session resume
 
 The update flow (`minerhub/updater.py`) is:
 
-1. Fetch the latest published (non-draft, non-prerelease) GitHub release and compare its semantic tag with `minerhub.__version__` (for example `v1.1.1` is newer than `v1.1.0`). The request sends a MinerHub user agent and asks for the GitHub v3 JSON API.
-2. Choose the matching asset from the release:
-   - Linux: an `.AppImage` asset, preferring `x86_64`/`amd64` builds on x86_64 machines (and matching ARM assets on ARM machines).
-   - Windows: a standalone `.exe` asset only. Zip archives are never offered as Windows updates.
-3. Download the asset to a temporary file while streaming it and computing SHA-256. When the GitHub API provides an asset `digest` (`sha256:...`), or an asset size, the download is rejected and removed if the digest or size does not match.
-4. Install automatically:
-   - **Linux AppImage:** downloads to a temporary file next to the running AppImage, verifies it, marks it executable, and atomically replaces the AppImage with `os.replace`. The new version is used the next time the AppImage starts.
-   - **Windows ZIP (onedir):** extracts the archive safely into `%LOCALAPPDATA%\MinerHub\updates\<version>`, locates `MinerHub.exe`, and starts a hidden PowerShell helper that waits for the current MinerHub process to exit. The helper copies the new application folder into place using a temporary `.new` folder and restores the old folder from a `.old` backup if the swap fails. The new version is used the next time `MinerHub.exe` starts.
-   - **Windows standalone EXE:** stages the new executable and replaces the running executable on exit. A raw EXE is rejected for an older onedir installation because it would not update the accompanying `_internal` files and helper executable.
-5. Update the header control:
-   - `Checking…` while querying GitHub.
-   - `Up to date` briefly when already current.
-   - If a release has no `.AppImage` in Linux or no `.exe` on Windows, it is treated as **no update available** (the check returns no plan; the button stays `Check updates`/`Up to date`).
-   - `Downloading vX.Y.Z…` while the asset is fetched.
-   - `Restart to update vX.Y.Z` once installation is staged/complete. Clicking restarts the AppImage immediately, or on Windows requests the helper to relaunch after it swaps the folder. Without clicking, the update still applies automatically on the next launch (AppImage) or when MinerHub exits (Windows).
-   - Tooltips report errors such as offline network, GitHub rate limits, checksum size/digest mismatch, a non-writable installation folder, or a missing package. Automatic background failures are silent apart from the tooltip; manual checks show a warning dialog.
+1. Fetch the release list and choose the highest-version published platform release matching the running OS; compare its semantic version with `minerhub.__version__`.
+2. Choose the platform asset from that release: `.AppImage` only on Linux (preferring `x86_64`/`amd64` and matching ARM assets) and `.exe` only on Windows.
+3. Download in the background to a temporary file while streaming and computing SHA-256. GitHub asset size and `sha256:` digest are verified when provided; mismatches remove the file and fail the update.
+4. Install automatically in the background:
+   - **Linux AppImage:** downloads beside the running AppImage, verifies it, marks it executable (`0755`), atomically replaces the AppImage via `os.replace`, then relaunches the new AppImage with the original command-line arguments (for example `--config-dir`) and exits the old process.
+   - **Windows EXE:** stages the new EXE under `%LOCALAPPDATA%\MinerHub\updates\<version>`, writes `relaunch_args.json` with the current arguments, and starts a hidden PowerShell helper that waits for the current process to exit, replaces the running EXE, and starts it again with the saved arguments. A legacy onedir installation rejects a raw EXE because its `_internal` files would not be updated.
+5. Restart and resume active sessions: the old GUI closes without stopping SRBMiner processes or Dendra containers, writes/flushes state and energy, and releases thermal suspension. The new process starts automatically, detects the still-running miner from `state.json`/PID/container state, reattaches PID and uptime, restarts the Dendra log follower if needed, reapplies thermal monitoring and continues from the same Mined this session baseline. No mining process is killed by the GUI restart.
+6. Header status: `Checking…`, `Up to date`, `Downloading vX.Y.Z…`, `Update vX.Y.Z available` (source mode or no install support), `Restart to update vX.Y.Z` if automatic restart is disabled or fails, and descriptive tooltips for offline/rate-limit/checksum/non-writable-folder errors. Automatic background failures are silent apart from the tooltip; manual checks show a warning dialog.
 
-The Windows update helper lives under `%LOCALAPPDATA%\MinerHub\updates\<version>\apply_update.ps1` and logs to `update.log` beside it. `MinerHub` does not relaunch after a normal close; it only relaunches when the user clicks the update control (which writes a `relaunch.flag` file read by the helper).
+The Windows helper lives under `%LOCALAPPDATA%\MinerHub\updates\<version>\apply_update.ps1`, reads `relaunch_args.json`, and logs to `update.log` beside it. After a successful background update it relaunches MinerHub automatically.
 
 Release requirements for automatic updates:
 
-- The release tag must be a newer version than the installed `1.1.0` package version.
-- Assets must be uploaded to a GitHub Release (draft and prerelease releases are ignored).
-- Provide a standalone `.exe` (such as `MinerHub.exe`) for Windows and/or an `.AppImage` (such as `MinerHub-<version>-x86_64.AppImage`) for Linux. Linux updates require an AppImage asset; Windows updates require an EXE asset. Releases containing only a zip or another asset type are ignored by the update checker for that platform.
-- For best integrity, let GitHub compute the asset SHA-256 digest; the updater verifies it when present.
+- Use source versions in tags: `v<version>-windows` for the Windows release and `v<version>-linux` for the Linux release. The version must be newer than the installed package version.
+- Upload assets to published (non-draft, non-prerelease) GitHub Releases.
+- Put `.exe` assets only in the `-windows` release and `.AppImage` assets only in the `-linux` release. Generic tags and zip files are ignored.
+- Let GitHub compute asset SHA-256 digests; the updater verifies them when present.
 
 ## Command-line interface
 
@@ -525,7 +528,7 @@ The Dashboard status line shows `Mined this session: <amount> <ticker>` to the r
 
 ### Update log pop-up
 
-On the first launch of a new version, the GUI shows a one-time "MinerHub update log" dialog describing what changed. The changelog is bundled in `minerhub/changelog.py`; `1.1.2` is the Windows-only console-flash hotfix (hidden child processes plus a native AppUserModelID), and `1.1.1` includes the wallet-address payout fix, Dendra `--no-auto-stake`, Linux-matching fonts and the header badge change. If an older seen version is recorded, all intermediate release notes are shown; on a fresh state directory the current version's notes are shown once. The dialog is marked seen in `<state_dir>/update_seen.json` after it is dismissed, so restarting the same version does not show it again. Closing the app before dismissing leaves it pending for the next launch.
+On the first launch of a new version, the GUI shows a one-time "MinerHub update log" dialog describing what changed. The changelog is bundled in `minerhub/changelog.py`; `1.1.3` details the separate Windows/Linux release streams, background auto-update with restart/session resume, automatic dependency installation on both platforms, the scrollable Dashboard, and copyable Miner ID; `1.1.2` was the Windows console-flash hotfix and `1.1.1` included the wallet-address payout fix, Dendra `--no-auto-stake`, Linux-matching fonts and the header badge change. If an older seen version is recorded, all intermediate release notes are shown; on a fresh state directory the current version's notes are shown once. The dialog is marked seen in `<state_dir>/update_seen.json` after it is dismissed, so restarting the same version does not show it again. Closing the app before dismissing leaves it pending for the next launch.
 
 Autostart is disabled by default and is applied when Settings are saved:
 
@@ -728,7 +731,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 231 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 235 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 
@@ -742,9 +745,9 @@ The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryp
 - Xelis and Zano public balance lookup is intentionally unavailable; Dendra has no configured AUD price source.
 - The vault has no password recovery, password-change UI, export/import or multi-user vault support. A single vault path is used per machine.
 - Automatic update installation only runs in packaged builds (the Linux AppImage and frozen Windows builds). Source checkouts can check for updates and open the release page but do not replace their own source files. The AppImage must be writable by the current user; the Windows application folder (or its parent for ZIP updates) must be writable, and Windows updates require Windows PowerShell and may inherit the current elevation level.
-- Windows releases now use a standalone `MinerHub.exe`; an older onedir installation (for example v1.1.0) cannot apply that EXE automatically and needs the release ZIP once, after that future EXE assets update normally. Releases with no compatible asset are reported as available without installing anything.
+- Older onedir Windows installations (for example v1.1.0) cannot apply a standalone `.exe` automatically; replace them with a current standalone EXE once, after which EXE assets update normally. Platform releases with no compatible asset are treated as no update available.
 - **Antivirus/code signing:** the EXE includes full PE version metadata, a standard asInvoker/compatibility manifest, the application icon, no UPX packing and no console window, which reduces heuristic suspicion. However, no build can guarantee zero Windows Defender/SmartScreen flags while it is unsigned: signing requires a trusted Authenticode certificate and reputation. `windows\build.ps1` signs the EXE with `signtool.exe` when `MINERHUB_SIGN_CERT` is set to a PFX path or 40-character certificate thumbprint (with optional `MINERHUB_SIGN_PASSWORD`), using the DigiCert timestamp server. Without that environment variable it prints an unsigned-build warning. For a persistent Defender false positive on an unsigned release, submit the file to Microsoft's false-positive portal or sign it with a certificate and build again.
-- The update check uses the unauthenticated GitHub API (60 requests per hour per IP); the app checks once at startup and every six hours. Automatic installation is skipped if the release has no matching EXE/ZIP/AppImage asset or the download/checksum fails.
+- The update check uses the unauthenticated GitHub API (60 requests per hour per IP); the app checks once at startup and every six hours. It only checks the platform-specific release stream (`-windows` for EXE or `-linux` for AppImage); automatic installation is skipped if that release has no matching asset or the download/checksum fails.
 - The Linux AppImage artifact built for this release targets glibc 2.39 (Ubuntu 24.04). Rebuild in an older base environment for older distributions.
 - Pool yields and prices are best-effort estimates from public APIs and can be unavailable or inaccurate; MinerHub never guarantees mining profitability.
 

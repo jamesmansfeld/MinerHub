@@ -15,7 +15,7 @@ def test_windows_build_embeds_manifest_and_version_metadata():
     version = (PROJECT / "windows" / "version_info.txt").read_text(encoding="utf-8")
     assert "FileDescription" in version
     assert "ProductName" in version
-    assert "1.1.2" in version
+    assert "1.1.3" in version
 
 
 def test_windows_build_script_supports_authenticode_signing():

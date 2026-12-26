@@ -531,6 +531,7 @@ def test_dashboard_mined_this_session_counter_and_pid(qapp, windows, tmp_path):
 def test_update_button_detects_release_and_auto_installs(qapp, windows, tmp_path):
     window = windows(tmp_path)
     window._can_install_updates = True
+    window._auto_restart_updates = False
     data = b"new appimage"
     asset = updater_module.ReleaseAsset(
         "MinerHub-1.2.0-x86_64.AppImage",
@@ -565,6 +566,40 @@ def test_update_button_detects_release_and_auto_installs(qapp, windows, tmp_path
     window.update_btn.click()
     assert wait_for(qapp, lambda: window._update_state == "latest")
     assert window.update_btn.text() == "Up to date"
+
+
+def test_update_installs_in_background_and_auto_restarts(qapp, windows, tmp_path, monkeypatch):
+    window = windows(tmp_path)
+    window._can_install_updates = True
+    window._auto_restart_updates = True
+    data = b"new appimage"
+    asset = updater_module.ReleaseAsset(
+        "MinerHub-1.3.0-x86_64.AppImage",
+        "https://example.test/MinerHub-1.3.0-x86_64.AppImage",
+        len(data),
+        None,
+    )
+    release = updater_module.ReleaseInfo(
+        "v1.3.0-linux",
+        "1.3.0",
+        (1, 3, 0),
+        "MinerHub v1.3.0",
+        "Release notes",
+        "https://example.test/release",
+        "2026-12-26T10:00:00Z",
+        (asset,),
+    )
+    plan = updater_module.UpdatePlan("1.2.0", release, asset)
+    target = tmp_path / "MinerHub.AppImage"
+    restart_calls = []
+    window.update_checker = lambda: plan
+    window.update_installer = lambda selected: updater_module.UpdateResult(
+        "appimage", "1.3.0", target=target, message="Update installed"
+    )
+    monkeypatch.setattr(window, "_restart_for_update", lambda: restart_calls.append(True))
+    window.update_btn.click()
+    assert wait_for(qapp, lambda: restart_calls == [True])
+    assert window._update_state == "ready"
 
 
 def test_dashboard_dry_run_start_action(qapp, windows, tmp_path):

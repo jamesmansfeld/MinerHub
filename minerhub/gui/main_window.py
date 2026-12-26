@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import subprocess
+import sys
 import time
 import uuid
 from pathlib import Path
@@ -63,6 +64,7 @@ class MainWindow(QMainWindow):
         update_checker: Callable[[], UpdatePlan | None] | None = None,
         update_installer: Callable[[UpdatePlan], UpdateResult] | None = None,
         auto_update: bool | None = None,
+        auto_restart_updates: bool = True,
     ) -> None:
         super().__init__()
         self.config_dir = Path(config_dir).expanduser()
@@ -73,10 +75,11 @@ class MainWindow(QMainWindow):
         self.power_sampler = power_sampler or sample_nvidia_smi_power
         self.pool_evaluator = pool_evaluator or pools.evaluate_pools
         self.update_checker = update_checker or updater_module.check_for_update
-        self.update_installer = update_installer or updater_module.perform_update
+        self.update_installer = update_installer
         self._auto_update_enabled = (
             updater_module.auto_update_supported() if auto_update is None else bool(auto_update)
         )
+        self._auto_restart_updates = bool(auto_restart_updates)
         self._can_install_updates = updater_module.auto_update_supported() or update_installer is not None
         self._update_plan: UpdatePlan | None = None
         self._update_result: UpdateResult | None = None
@@ -402,6 +405,8 @@ class MainWindow(QMainWindow):
                 f"MinerHub v{plan.version_text} is ready. Restart to use it."
             )
             self._render_update_button()
+            if self._auto_restart_updates:
+                self._restart_for_update()
 
         def failed(message: str) -> None:
             self._update_busy = False
@@ -411,7 +416,12 @@ class MainWindow(QMainWindow):
             if manual:
                 QMessageBox.warning(self, "Update failed", message)
 
-        self._start_task(lambda: installer(plan), done, failed)
+        def install() -> UpdateResult:
+            if installer is not None:
+                return installer(plan)
+            return updater_module.perform_update(plan, relaunch_args=list(sys.argv[1:]))
+
+        self._start_task(install, done, failed)
 
     def _on_update_button_clicked(self) -> None:
         if self._update_busy:
@@ -448,9 +458,10 @@ class MainWindow(QMainWindow):
         if result.kind == "appimage":
             if result.target is None:
                 return
+            args = [arg for arg in sys.argv[1:] if not arg.startswith("--appimage-")]
             try:
                 subprocess.Popen(
-                    [str(result.target)],
+                    [str(result.target), *args],
                     stdin=subprocess.DEVNULL,
                     stdout=subprocess.DEVNULL,
                     stderr=subprocess.DEVNULL,
