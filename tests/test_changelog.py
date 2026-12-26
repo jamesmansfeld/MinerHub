@@ -29,6 +29,16 @@ def test_upgrade_shows_only_new_changes(tmp_path):
     assert "Automatic updates" in text
 
 
+def test_upgrade_to_windows_only_hotfix(tmp_path):
+    changelog.mark_version_seen(tmp_path, "1.1.1")
+    releases = changelog.pending_releases(tmp_path, "1.1.2")
+    assert [release.version for release in releases] == ["1.1.2"]
+    text = changelog.format_release_notes(releases)
+    assert "MinerHub 1.1.2 - Windows-only hotfix" in text
+    assert "CREATE_NO_WINDOW" in text
+    assert "1.1.1" not in text
+
+
 def test_same_or_newer_seen_version_shows_nothing(tmp_path):
     changelog.mark_version_seen(tmp_path, "1.1.1")
     assert changelog.pending_releases(tmp_path, "1.1.1") == ()

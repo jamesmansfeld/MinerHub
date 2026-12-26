@@ -20,6 +20,17 @@ class ReleaseNotes:
 
 RELEASES: tuple[ReleaseNotes, ...] = (
     ReleaseNotes(
+        version="1.1.2",
+        title="Windows-only hotfix",
+        changes=(
+            "Windows-only hotfix: all background probe processes (Docker status, nvidia-smi power "
+            "sampling, icacls ACL calls and updater helpers) now run with CREATE_NO_WINDOW and a "
+            "hidden STARTUPINFO, eliminating the recurring terminal flash.",
+            "Added a native Windows AppUserModelID for correct taskbar identity. Linux functionality "
+            "is unchanged in this hotfix.",
+        ),
+    ),
+    ReleaseNotes(
         version="1.1.1",
         title="Windows hotfix",
         changes=(
@@ -31,9 +42,6 @@ RELEASES: tuple[ReleaseNotes, ...] = (
             "Bundled the same Arimo and DejaVu fonts used on Linux with the Windows build so Windows "
             "renders the interface, symbols and logs identically instead of showing missing-glyph "
             "boxes.",
-            "Windows now runs all background probe processes (Docker status, nvidia-smi, ACL and "
-            "updater helpers) with no console window, preventing the recurring terminal flash, and "
-            "sets a native Windows AppUserModelID.",
             "Added this one-time update log showing what changed after an update.",
         ),
     ),

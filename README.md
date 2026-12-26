@@ -112,7 +112,7 @@ Windows releases ship a single standalone executable, not a zip:
 windows\MinerHub.exe
 ```
 
-Run it directly. The EXE uses the Windows GUI subsystem, sets an explicit AppUserModelID, and launches every background probe/helper process (`docker compose`, `nvidia-smi`, `icacls`, the PowerShell updater) with `CREATE_NO_WINDOW` plus a hidden `STARTUPINFO`, so no console/terminal window flashes during periodic polling. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
+Run it directly. Version 1.1.2 is a Windows-only hotfix for the standalone EXE. The EXE uses the Windows GUI subsystem, sets an explicit AppUserModelID, and launches every background probe/helper process (`docker compose`, `nvidia-smi`, `icacls`, the PowerShell updater) with `CREATE_NO_WINDOW` plus a hidden `STARTUPINFO`, so no console/terminal window flashes during periodic polling. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
 
 To rebuild the Windows executable on Windows (PowerShell, from the repository root):
 
@@ -501,7 +501,7 @@ The Dashboard status line shows `Mined this session: <amount> <ticker>` to the r
 
 ### Update log pop-up
 
-On the first launch of a new version, the GUI shows a one-time "MinerHub update log" dialog describing what changed. The changelog is bundled in `minerhub/changelog.py`; `1.1.1` includes the wallet-address payout fix, Dendra `--no-auto-stake`, and the header badge change. If an older seen version is recorded, all intermediate release notes are shown; on a fresh state directory the current version's notes are shown once. The dialog is marked seen in `<state_dir>/update_seen.json` after it is dismissed, so restarting the same version does not show it again. Closing the app before dismissing leaves it pending for the next launch.
+On the first launch of a new version, the GUI shows a one-time "MinerHub update log" dialog describing what changed. The changelog is bundled in `minerhub/changelog.py`; `1.1.2` is the Windows-only console-flash hotfix (hidden child processes plus a native AppUserModelID), and `1.1.1` includes the wallet-address payout fix, Dendra `--no-auto-stake`, Linux-matching fonts and the header badge change. If an older seen version is recorded, all intermediate release notes are shown; on a fresh state directory the current version's notes are shown once. The dialog is marked seen in `<state_dir>/update_seen.json` after it is dismissed, so restarting the same version does not show it again. Closing the app before dismissing leaves it pending for the next launch.
 
 Autostart is disabled by default and is applied when Settings are saved:
 
@@ -703,7 +703,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 217 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 218 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 
