@@ -104,6 +104,8 @@ It bundles the logo as the application icon and desktop entry metadata. The AppI
 
 The AppImage does not contain a miner binary. Configure SRBMiner-Multi and/or the Dendra kit in **Settings** after launching it.
 
+To run it from a terminal as `minerhub`, put it on `PATH` (for example `ln -sf "$PWD/MinerHub-1.1.3-x86_64.AppImage" ~/.local/bin/minerhub`); every AppImage version reads the same canonical `~/.config/minerhub` data directory described in [Configuration directory](#configuration-directory).
+
 ### Windows
 
 Windows releases ship a single standalone executable, not a zip:
@@ -245,9 +247,11 @@ Resolution order:
 
 1. `--config-dir` CLI argument or `MINERHUB_CONFIG_DIR` environment variable.
 2. When running from source, `./config` if it exists, otherwise `<repository>/config`.
-3. When running as a frozen/packaged application:
-   - Linux: `~/.config/minerhub`
-   - Windows: `%APPDATA%\MinerHub`
+3. When running as a frozen/packaged application, all packaged versions (including every AppImage) read and write the same canonical per-user directory:
+   - Linux: `~/.config/minerhub` with state in `~/.config/minerhub/state`
+   - Windows: `%APPDATA%\MinerHub` with state in `%APPDATA%\MinerHub\state`
+
+Fresh configurations include `state_dir: state`, so config (`settings.yaml`, `coins/`) and runtime data (`state/`: state.json, logs, energy.json, session_mined.json, update_seen.json) stay together in that one directory. Older packaged releases that support `state_dir` also read the same state directory because the path is stored in `settings.yaml`. To share the same data across source and AppImage runs, launch source runs with `--config-dir ~/.config/minerhub` (or set `MINERHUB_CONFIG_DIR`).
 
 If `settings.yaml` or `coins/*.yaml` is missing, MinerHub creates default files. The defaults include ten coins: Pearl, Dendra, Xelis, Zano, Ergo, Quai, Neurai, Ravencoin, Ethereum Classic and Quantus. Fresh default settings use dry-run mode and blank wallet addresses.
 
@@ -263,7 +267,7 @@ miner_paths:
   srbminer: ~/miners/SRBMiner-MULTI
   dendra_kit: ~/dendra-network
   oystercli: ~/.local/bin/oystercli
-# state_dir: ""            # optional; defaults to a sibling "state" directory
+state_dir: state           # keeps state inside this canonical data directory
 ```
 
 | Key | Meaning |
@@ -276,9 +280,9 @@ miner_paths:
 | `miner_paths.srbminer` | Path to the official SRBMiner-Multi binary. |
 | `miner_paths.dendra_kit` | Path to the cloned Dendra official kit directory. |
 | `miner_paths.oystercli` | `oystercli` command name or full path for the official Pearl wallet tool. |
-| `state_dir` | Optional state directory; relative paths resolve against the config directory. |
+| `state_dir` | State directory; relative paths resolve against the config directory. Fresh configs use `state` so state lives in `<config_dir>/state` alongside config. |
 
-Paths support `~` and environment-variable expansion. Relative miner paths resolve against the configuration directory. If `state_dir` is omitted, state is stored in a `state` directory next to the configuration directory (`<config_dir>/../state`).
+Paths support `~` and environment-variable expansion. Relative miner paths resolve against the configuration directory. If `state_dir` is omitted (legacy config files), state falls back to a `state` directory next to the configuration directory (`<config_dir>/../state`).
 
 ### Coin YAML files
 
@@ -731,7 +735,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 236 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 237 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 

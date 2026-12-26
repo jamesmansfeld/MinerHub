@@ -71,6 +71,17 @@ def test_repo_configs_load():
         assert isinstance(coin.wallet, str)
 
 
+def test_fresh_default_config_keeps_state_inside_config_directory(tmp_path):
+    from minerhub.defaults import ensure_fresh_config
+
+    config = tmp_path / "config"
+    ensure_fresh_config(config)
+    settings = load_settings(config)
+    assert settings.state_dir == "state"
+    assert settings.resolved_state_dir == (config / "state").resolve()
+    assert settings.resolved_state_dir.parent == config.resolve()
+
+
 def test_settings_rejects_unknown_key(tmp_path):
     config = write_config(tmp_path, settings={"surprise": 1})
     with pytest.raises(ConfigError, match="unknown settings"):

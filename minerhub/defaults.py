@@ -15,6 +15,7 @@ def default_settings() -> dict[str, Any]:
         "temp_limit_c": 80,
         "autostart": False,
         "stop_timeout_s": 15,
+        "state_dir": "state",
         "miner_paths": {
             "srbminer": srbminer,
             "dendra_kit": "~/dendra-network",
