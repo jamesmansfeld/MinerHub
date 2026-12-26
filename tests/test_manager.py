@@ -298,6 +298,18 @@ def test_dendra_status_reports_container_pid_and_start_time(tmp_path):
     assert status.pid == 7600
 
 
+def test_dendra_status_extracts_miner_id(tmp_path):
+    manager, ex, _, _ = make_manager(tmp_path)
+    ex.docker_status_json = '{"blocks": {"identity": {"id": "dm1testidentity"}}}'
+    assert manager.start("dendra").ok
+    report = manager.status()
+    status = next(coin for coin in report.coins if coin.id == "dendra")
+    assert status.miner_id == "dm1testidentity"
+    payload = report.to_dict()
+    dendra_payload = next(row for row in payload["coins"] if row["id"] == "dendra")
+    assert dendra_payload["miner_id"] == "dm1testidentity"
+
+
 def test_dry_run_has_no_side_effects(tmp_path):
     manager, ex, binary, _ = make_manager(tmp_path, dry_run=True)
     result = manager.start("pearl")

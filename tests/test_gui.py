@@ -414,6 +414,67 @@ def test_live_mode_hides_badge(qapp, windows, tmp_path):
     assert window.mode_badge.text() == "DRY-RUN"
 
 
+def test_dashboard_shows_copyable_miner_id_when_available(qapp, windows, tmp_path):
+    window = windows(tmp_path)
+    dashboard = window.dashboard
+    window._status_timer.stop()
+    started = time.time() - 5.0
+    report = StatusReport(
+        dry_run=False,
+        active_coin="pearl",
+        coins=[
+            CoinStatus(
+                id="pearl",
+                name="Pearl",
+                ticker="PRL",
+                runner="srbminer",
+                enabled=True,
+                running=True,
+                recorded=True,
+                active=True,
+                pid=123,
+                started_at=started,
+                uptime_s=5.0,
+                miner_id="dm1c0py4ble",
+            )
+        ],
+    )
+    window.report = report
+    dashboard.update_status(report)
+    assert dashboard.miner_id_row.isHidden() is False
+    assert dashboard.miner_id_label.text() == "Miner ID: dm1c0py4ble"
+    assert (
+        dashboard.miner_id_label.textInteractionFlags()
+        & Qt.TextInteractionFlag.TextSelectableByMouse
+    )
+    dashboard._copy_miner_id()
+    assert QApplication.clipboard().text() == "dm1c0py4ble"
+    assert dashboard.miner_id_copy_btn.text() == "Copied"
+
+    stopped = StatusReport(
+        dry_run=False,
+        active_coin="pearl",
+        coins=[
+            CoinStatus(
+                id="pearl",
+                name="Pearl",
+                ticker="PRL",
+                runner="srbminer",
+                enabled=True,
+                running=True,
+                recorded=True,
+                active=True,
+                pid=123,
+                started_at=started,
+                uptime_s=5.0,
+                miner_id=None,
+            )
+        ],
+    )
+    dashboard.update_status(stopped)
+    assert dashboard.miner_id_row.isHidden() is True
+
+
 def test_dashboard_mined_this_session_counter_and_pid(qapp, windows, tmp_path):
     from decimal import Decimal
 

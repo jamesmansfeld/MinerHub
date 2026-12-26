@@ -4,6 +4,7 @@ import time
 
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
+    QApplication,
     QComboBox,
     QFrame,
     QHBoxLayout,
@@ -104,6 +105,22 @@ class DashboardPage(QWidget):
         self.log_path_label = label("Log: —", "Hint")
         self.log_path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         left.addWidget(self.log_path_label)
+        self._current_miner_id: str | None = None
+        self.miner_id_row = QWidget()
+        miner_id_layout = QHBoxLayout(self.miner_id_row)
+        miner_id_layout.setContentsMargins(0, 0, 0, 0)
+        miner_id_layout.setSpacing(8)
+        self.miner_id_label = label("", "MutedText")
+        self.miner_id_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self.miner_id_copy_btn = QPushButton("Copy")
+        self.miner_id_copy_btn.setObjectName("PillButton")
+        self.miner_id_copy_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.miner_id_copy_btn.clicked.connect(self._copy_miner_id)
+        miner_id_layout.addWidget(self.miner_id_label)
+        miner_id_layout.addWidget(self.miner_id_copy_btn)
+        miner_id_layout.addStretch(1)
+        self.miner_id_row.setVisible(False)
+        left.addWidget(self.miner_id_row)
         hero_row.addLayout(left, 1)
 
         right = QVBoxLayout()
@@ -336,6 +353,9 @@ class DashboardPage(QWidget):
             self.state_badge.set_state("stopped", "STOPPED")
             self.status_line.setText("Add a receiving address in Wallet settings to enable mining.")
             self.log_path_label.setText("Log: —")
+            self._current_miner_id = None
+            self.miner_id_row.setVisible(False)
+            self.miner_id_copy_btn.setText("Copy")
             self.log_coin_label.setText("")
             self._update_wallet_card()
             self._update_energy_label()
@@ -359,6 +379,14 @@ class DashboardPage(QWidget):
         )
         log_path = self.main.manager.settings.log_dir / f"{coin.id}.log"
         self.log_path_label.setText(f"Log: {log_path}")
+        miner_id = status.miner_id.strip() if isinstance(status.miner_id, str) else ""
+        self._current_miner_id = miner_id or None
+        if miner_id:
+            self.miner_id_label.setText(f"Miner ID: {miner_id}")
+            self.miner_id_copy_btn.setText("Copy")
+            self.miner_id_row.setVisible(True)
+        else:
+            self.miner_id_row.setVisible(False)
         self.log_coin_label.setText(f"· {coin.name} ({coin.ticker})")
         self._update_wallet_card()
         self._update_energy_label()
@@ -401,6 +429,18 @@ class DashboardPage(QWidget):
         if value.updated_at:
             parts.append("updated " + time.strftime("%H:%M:%S", time.localtime(value.updated_at)))
         self.wallet_hint_label.setText(" · ".join(parts))
+
+    def _copy_miner_id(self) -> None:
+        if not self._current_miner_id:
+            return
+        clipboard = QApplication.clipboard()
+        if clipboard is not None:
+            clipboard.setText(self._current_miner_id)
+        self.miner_id_copy_btn.setText("Copied")
+        QTimer.singleShot(1500, self._reset_miner_id_copy_button)
+
+    def _reset_miner_id_copy_button(self) -> None:
+        self.miner_id_copy_btn.setText("Copy")
 
     def _update_controls(self) -> None:
         coin = self._selected_coin()

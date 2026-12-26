@@ -17,6 +17,24 @@ class ManagerError(Exception):
     pass
 
 
+def _extract_miner_id(detail: dict[str, Any] | None) -> str | None:
+    if not isinstance(detail, dict):
+        return None
+    blocks = detail.get("blocks") if isinstance(detail.get("blocks"), dict) else detail
+    if not isinstance(blocks, dict):
+        return None
+    identity = blocks.get("identity")
+    if isinstance(identity, dict):
+        value = identity.get("id")
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    for key in ("miner_id", "minerId"):
+        value = detail.get(key)
+        if isinstance(value, str) and value.strip():
+            return value.strip()
+    return None
+
+
 @dataclass
 class ActionResult:
     ok: bool
@@ -57,6 +75,7 @@ class CoinStatus:
     pid: int | None = None
     started_at: float | None = None
     uptime_s: float | None = None
+    miner_id: str | None = None
     error: str | None = None
     detail: dict[str, Any] | None = None
 
@@ -82,6 +101,7 @@ class CoinStatus:
             "pid": self.pid,
             "started_at": self.started_at,
             "uptime_s": self.uptime_s,
+            "miner_id": self.miner_id,
             "error": self.error,
             "detail": self.detail,
         }
@@ -230,6 +250,7 @@ class MiningManager:
                 started = float(entry["started_at"])
             if started is not None:
                 uptime = max(0.0, time.time() - float(started))
+        miner_id = _extract_miner_id(detail) if running and isinstance(detail, dict) else None
         return CoinStatus(
             id=coin.id,
             name=coin.name,
@@ -242,6 +263,7 @@ class MiningManager:
             pid=pid,
             started_at=started,
             uptime_s=uptime,
+            miner_id=miner_id,
             error=error,
             detail=detail,
         )

@@ -35,7 +35,7 @@ MinerHub runs only official external miners and wallet tools. It does not contai
 
 ## Features
 
-- **Dashboard** with active coin, start/stop controls, accurate PID, uptime, "Mined this session" count, live miner log (including Dendra connection and usage streams), wallet balance/worth, GPU utilisation, VRAM, temperature, fan speed, power, cumulative energy and thermal-throttle status.
+- **Dashboard** with active coin, start/stop controls, accurate PID, uptime, "Mined this session" count, copyable miner ID for coins that expose one, live miner log (including Dendra connection and usage streams), wallet balance/worth, GPU utilisation, VRAM, temperature, fan speed, power, cumulative energy and thermal-throttle status.
 - **Coins** page to add, edit, enable/disable and operate configured coins.
 - **Pools** page for choosing mining pools and estimating net returns.
 - **Portfolio** page showing public addresses, on-chain balances, AUD prices and total portfolio value.
@@ -229,7 +229,7 @@ minerhub stop pearl
 minerhub switch ethereum-classic
 ```
 
-- `status` prints the active coin and every configured coin with running/stopped/unknown state, PID, uptime and any status-probe error.
+- `status` prints the active coin and every configured coin with running/stopped/unknown state, PID, uptime, `miner_id` when the runner exposes one (Dendra's `blocks.identity.id`) and any status-probe error.
 - `coins` lists configured coins, runner, enabled state and whether a public wallet address is set.
 - `start`, `stop` and `switch` print planned/executed commands and messages. Exit code `0` means the action succeeded, `1` means the action failed, and `2` is a configuration or state error.
 - `--config-dir` must appear before the subcommand.
@@ -643,7 +643,7 @@ The helper `send_dendra_from_vault` then:
 
 ### Dashboard
 
-Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count and live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The page sits inside a transparent vertical `QScrollArea` whose content enforces its minimum layout size, so the Dashboard scrolls smoothly when the window is shorter than the dashboard content on both Windows and Linux. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
+Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count, copyable `Miner ID` row when available (Dendra's `dm1...` identity string, selectable and with a Copy button that copies it to the clipboard), live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The Coins detail card also shows the same selectable Miner ID for coins that report it. The page sits inside a transparent vertical `QScrollArea` whose content enforces its minimum layout size, so the Dashboard scrolls smoothly when the window is shorter than the dashboard content on both Windows and Linux. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
 
 ### Coins
 
@@ -728,7 +728,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 229 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 231 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 

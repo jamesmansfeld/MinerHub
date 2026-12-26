@@ -97,6 +97,7 @@ class FakeExecutor:
         self.docker_running = False
         self.docker_pid = 7500
         self.docker_started_at = "2026-12-26T10:00:00.123456789Z"
+        self.docker_status_json = '{"ok": true}'
         self.ps_error: str | None = None
         self.stop_leaves_running = False
         self.fail_stop_pids: set[int] = set()
@@ -157,7 +158,7 @@ class FakeExecutor:
             if "exec" in args:
                 if not self.docker_running:
                     return CommandResult(args, 1, "", "container is not running")
-                return CommandResult(args, 0, '{"ok": true}', "")
+                return CommandResult(args, 0, self.docker_status_json, "")
             return CommandResult(args, 0, "", "")
         if args and args[0] == "bash" and len(args) > 1 and "install.sh" in args[1]:
             if self.install_exit != 0:

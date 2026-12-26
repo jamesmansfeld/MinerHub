@@ -356,6 +356,8 @@ class CoinsPage(QWidget):
                 widget.setParent(None)
                 widget.deleteLater()
         self._status_value_label = None
+        self._miner_id_key_label = None
+        self._miner_id_value_label = None
 
     def _add_row(self, key: str, value: str):
         key_label = label(key, "MutedText")
@@ -388,6 +390,13 @@ class CoinsPage(QWidget):
             title = OPTION_LABELS.get(key, key.replace("_", " ").title())
             self._add_row(title, str(value))
         self._status_value_label = self._add_row("Status", "—")
+        self._miner_id_key_label = label("Miner ID", "MutedText")
+        self._miner_id_value_label = label("", "MutedText")
+        self._miner_id_value_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        self._miner_id_value_label.setWordWrap(True)
+        self._miner_id_key_label.setVisible(False)
+        self._miner_id_value_label.setVisible(False)
+        self.form.addRow(self._miner_id_key_label, self._miner_id_value_label)
         self._update_detail_status()
         self._update_controls()
 
@@ -398,7 +407,19 @@ class CoinsPage(QWidget):
         status = self._selected_status()
         if coin is None or status is None:
             self._status_value_label.setText("—")
+            if self._miner_id_key_label is not None:
+                self._miner_id_key_label.setVisible(False)
+                self._miner_id_value_label.setVisible(False)
             return
+        if self._miner_id_key_label is not None:
+            miner_id = status.miner_id.strip() if isinstance(status.miner_id, str) else ""
+            if miner_id:
+                self._miner_id_value_label.setText(miner_id)
+                self._miner_id_key_label.setVisible(True)
+                self._miner_id_value_label.setVisible(True)
+            else:
+                self._miner_id_key_label.setVisible(False)
+                self._miner_id_value_label.setVisible(False)
         parts = [status.state]
         if status.pid:
             parts.append(f"PID {status.pid}")
