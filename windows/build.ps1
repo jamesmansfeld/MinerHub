@@ -59,4 +59,46 @@ if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed."
 }
 
-Write-Host "Built $Dist\MinerHub.exe"
+$Exe = Join-Path $Dist "MinerHub.exe"
+
+if ($env:MINERHUB_SIGN_CERT) {
+    $signTool = $null
+    $command = Get-Command signtool.exe -ErrorAction SilentlyContinue
+    if ($command) {
+        $signTool = $command.Source
+    } else {
+        $kits = Join-Path ${env:ProgramFiles(x86)} "Windows Kits\10\bin"
+        if (Test-Path $kits) {
+            $found = Get-ChildItem $kits -Recurse -Filter signtool.exe -ErrorAction SilentlyContinue |
+                Where-Object { $_.FullName -match "\\x64\\signtool\.exe$" } |
+                Sort-Object FullName -Descending |
+                Select-Object -First 1
+            if ($found) {
+                $signTool = $found.FullName
+            }
+        }
+    }
+    if (-not $signTool) {
+        throw "MINERHUB_SIGN_CERT is set but signtool.exe was not found. Install the Windows SDK or unset MINERHUB_SIGN_CERT."
+    }
+    $signArgs = @("sign", "/fd", "SHA256", "/tr", "http://timestamp.digicert.com", "/td", "SHA256")
+    if (Test-Path $env:MINERHUB_SIGN_CERT) {
+        $signArgs += @("/f", $env:MINERHUB_SIGN_CERT)
+    } elseif ($env:MINERHUB_SIGN_CERT -match "^[0-9A-Fa-f]{40}$") {
+        $signArgs += @("/sha1", $env:MINERHUB_SIGN_CERT)
+    } else {
+        throw "MINERHUB_SIGN_CERT must be a PFX file path or a 40-character certificate thumbprint."
+    }
+    if ($env:MINERHUB_SIGN_PASSWORD) {
+        $signArgs += @("/p", $env:MINERHUB_SIGN_PASSWORD)
+    }
+    & $signTool @signArgs $Exe
+    if ($LASTEXITCODE -ne 0) {
+        throw "signtool signing failed."
+    }
+    Write-Host "Signed $Exe"
+} else {
+    Write-Warning "MinerHub.exe is unsigned. Windows Defender SmartScreen or antivirus heuristics may flag unsigned PyInstaller builds; set MINERHUB_SIGN_CERT (PFX path or SHA1 thumbprint) and optionally MINERHUB_SIGN_PASSWORD to sign it."
+}
+
+Write-Host "Built $Exe"

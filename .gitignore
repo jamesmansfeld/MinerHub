@@ -19,3 +19,5 @@ dist/
 *.spec
 !windows/MinerHub.spec
 !windows/MinerHubOneFile.spec
+!windows/MinerHub.manifest
+!windows/version_info.txt

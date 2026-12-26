@@ -57,4 +57,6 @@ exe = EXE(
     console=False,
     disable_windowed_traceback=False,
     icon=icon,
+    version=str(ROOT / "windows" / "version_info.txt"),
+    manifest=str(ROOT / "windows" / "MinerHub.manifest"),
 )
