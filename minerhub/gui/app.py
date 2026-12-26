@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import sys
 from pathlib import Path
 from typing import Sequence
@@ -33,9 +34,21 @@ def build_parser() -> argparse.ArgumentParser:
     return parser
 
 
+def _set_windows_app_id() -> None:
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID("MinerHub.MinerHub")
+    except Exception:
+        pass
+
+
 def main(argv: Sequence[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
+    _set_windows_app_id()
     app = QApplication(sys.argv[:1])
     app.setApplicationName("MinerHub")
     app.setApplicationDisplayName("MinerHub")

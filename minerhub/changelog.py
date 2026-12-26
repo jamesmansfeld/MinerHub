@@ -31,6 +31,9 @@ RELEASES: tuple[ReleaseNotes, ...] = (
             "Bundled the same Arimo and DejaVu fonts used on Linux with the Windows build so Windows "
             "renders the interface, symbols and logs identically instead of showing missing-glyph "
             "boxes.",
+            "Windows now runs all background probe processes (Docker status, nvidia-smi, ACL and "
+            "updater helpers) with no console window, preventing the recurring terminal flash, and "
+            "sets a native Windows AppUserModelID.",
             "Added this one-time update log showing what changed after an update.",
         ),
     ),

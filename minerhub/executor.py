@@ -9,6 +9,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Sequence
 
+from .process_utils import hidden_process_kwargs
+
 
 class ExecutorError(Exception):
     pass
@@ -64,6 +66,7 @@ class SystemExecutor:
                 text=True,
                 timeout=timeout,
                 env=env,
+                **hidden_process_kwargs(),
             )
         except FileNotFoundError as exc:
             raise ExecutorError(f"command not found: {args[0]}") from exc
@@ -93,9 +96,7 @@ class SystemExecutor:
                 "close_fds": True,
             }
             if os.name == "nt":
-                options["creationflags"] = getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0) | getattr(
-                    subprocess, "CREATE_NO_WINDOW", 0
-                )
+                options.update(hidden_process_kwargs(create_process_group=True))
             else:
                 options["start_new_session"] = True
             process = subprocess.Popen(args, **options)

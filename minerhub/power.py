@@ -10,6 +10,8 @@ import time
 from dataclasses import dataclass
 from pathlib import Path
 
+from .process_utils import hidden_process_kwargs
+
 
 class PowerError(Exception):
     pass
@@ -62,6 +64,7 @@ def sample_nvidia_smi_power() -> tuple[float, float]:
             text=True,
             timeout=10,
             env=env,
+            **hidden_process_kwargs(),
         )
     except FileNotFoundError as exc:
         raise PowerError("nvidia-smi was not found") from exc

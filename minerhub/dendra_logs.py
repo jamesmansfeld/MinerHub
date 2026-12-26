@@ -13,6 +13,11 @@ import time
 from pathlib import Path
 from typing import Any
 
+try:
+    from .process_utils import hidden_process_kwargs
+except ImportError:
+    from process_utils import hidden_process_kwargs
+
 ANSI_RE = re.compile(r"\x1b\[[0-?]*[ -/]*[@-~]")
 PREFIX_RE = re.compile(r"^\s*([A-Za-z0-9_.-]+?)(?:-\d+)?\s+\|\s?(.*)$")
 NODE_MODULE_RE = re.compile(r"\bmodule=(?:p2p|pex|addrbook|rpc|blocksync|statesync)\b", re.IGNORECASE)
@@ -160,6 +165,7 @@ def fetch_status(project: str, cwd: Path, timeout: float = 20.0) -> tuple[dict[s
             capture_output=True,
             text=True,
             timeout=timeout,
+            **hidden_process_kwargs(),
         )
     except (OSError, subprocess.TimeoutExpired) as exc:
         return None, str(exc)
@@ -250,6 +256,7 @@ def follow_logs(
             text=True,
             errors="replace",
             bufsize=1,
+            **hidden_process_kwargs(create_process_group=True),
         )
     except OSError as exc:
         writer.write(f"{_stamp()} [minerhub] log stream failed: {exc}")

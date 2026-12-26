@@ -17,6 +17,11 @@ import urllib.request
 from pathlib import Path
 from typing import Any, Callable
 
+try:
+    from .process_utils import hidden_process_kwargs
+except ImportError:
+    from process_utils import hidden_process_kwargs
+
 if os.name == "nt":
     VAULT_DIR = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "MinerHub"
 else:
@@ -143,6 +148,7 @@ def _windows_acl(path: Path, directory: bool = False) -> None:
             capture_output=True,
             timeout=20,
             check=False,
+            **hidden_process_kwargs(),
         )
     except Exception:
         pass

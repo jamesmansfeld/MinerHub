@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 from . import __version__
+from .process_utils import hidden_process_kwargs
 
 GITHUB_REPO = "jamesmansfeld/MinerHub"
 LATEST_RELEASE_URL = f"https://api.github.com/repos/{GITHUB_REPO}/releases/latest"
@@ -587,11 +588,6 @@ def launch_windows_helper(
         pid=os.getpid() if pid is None else pid,
         relaunch=relaunch,
     )
-    creationflags = (
-        getattr(subprocess, "CREATE_NO_WINDOW", 0)
-        | getattr(subprocess, "DETACHED_PROCESS", 0)
-        | getattr(subprocess, "CREATE_NEW_PROCESS_GROUP", 0)
-    )
     subprocess.Popen(
         command,
         cwd=str(stage.script_path.parent),
@@ -599,7 +595,7 @@ def launch_windows_helper(
         stdout=subprocess.DEVNULL,
         stderr=subprocess.DEVNULL,
         close_fds=True,
-        creationflags=creationflags,
+        **hidden_process_kwargs(create_process_group=True, detached=True),
     )
 
 

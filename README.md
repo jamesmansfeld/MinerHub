@@ -112,7 +112,7 @@ Windows releases ship a single standalone executable, not a zip:
 windows\MinerHub.exe
 ```
 
-Run it directly. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
+Run it directly. The EXE uses the Windows GUI subsystem, sets an explicit AppUserModelID, and launches every background probe/helper process (`docker compose`, `nvidia-smi`, `icacls`, the PowerShell updater) with `CREATE_NO_WINDOW` plus a hidden `STARTUPINFO`, so no console/terminal window flashes during periodic polling. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
 
 To rebuild the Windows executable on Windows (PowerShell, from the repository root):
 
@@ -703,7 +703,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 215 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 217 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 

@@ -10,6 +10,19 @@ from pathlib import Path
 from typing import Any, Callable
 
 from .config import CoinConfig
+from .process_utils import hidden_process_kwargs
+
+
+def _hidden_runner(command: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
+    if os.name == "nt":
+        options = hidden_process_kwargs()
+        options.update(kwargs)
+        options["creationflags"] = (
+            int(options.get("creationflags", 0))
+            | int(hidden_process_kwargs().get("creationflags", 0))
+        )
+        kwargs = options
+    return subprocess.run(command, **kwargs)
 
 if os.name == "nt":
     VAULT_DIR = Path(os.environ.get("ProgramData", r"C:\ProgramData")) / "MinerHub"
@@ -76,7 +89,7 @@ class VaultClient:
     ) -> None:
         self.helper_python = helper_python or pick_helper_python()
         self.helper_script = Path(helper_script)
-        self.runner = runner or subprocess.run
+        self.runner = runner or _hidden_runner
         self._which = which
 
     def exists(self) -> bool:
