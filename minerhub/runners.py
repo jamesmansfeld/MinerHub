@@ -209,6 +209,7 @@ class DendraRunner(Runner):
             str(self.coin.option("judge")),
             "--wallet",
             self._wallet(),
+            "--no-auto-stake",
         ]
         if apply:
             argv.append("--yes")

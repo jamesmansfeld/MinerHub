@@ -295,9 +295,10 @@ class MainWindow(QMainWindow):
         if dry_run:
             self.mode_badge.set_state("dry", "DRY-RUN")
             self.mode_badge.setToolTip("Dry-run: commands are shown without changing miners.")
+            self.mode_badge.setVisible(True)
         else:
-            self.mode_badge.set_state("live", "LIVE")
-            self.mode_badge.setToolTip("Live mode: actions start and stop real miners.")
+            self.mode_badge.set_state("dry", "DRY-RUN")
+            self.mode_badge.setVisible(False)
 
     def _render_update_button(self) -> None:
         plan = self._update_plan

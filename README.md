@@ -96,8 +96,8 @@ You can also start the GUI with `python -m minerhub.gui.app`.
 The Linux AppImage is a single executable file:
 
 ```bash
-chmod +x MinerHub-1.1.0-x86_64.AppImage
-./MinerHub-1.1.0-x86_64.AppImage
+chmod +x MinerHub-1.1.1-x86_64.AppImage
+./MinerHub-1.1.1-x86_64.AppImage
 ```
 
 It bundles the logo as the application icon and desktop entry metadata. The AppImage built for this release was built on Ubuntu 24.04 (glibc 2.39); rebuild it on an older base distribution if you need to support older glibc systems.
@@ -159,7 +159,7 @@ MinerHub.AppDir/
 Package it with:
 
 ```bash
-ARCH=x86_64 appimagetool --no-appstream MinerHub.AppDir MinerHub-1.1.0-x86_64.AppImage
+ARCH=x86_64 appimagetool --no-appstream MinerHub.AppDir MinerHub-1.1.1-x86_64.AppImage
 ```
 
 ## Automatic updates
@@ -380,8 +380,11 @@ bash <install_script>
   --model <model>
   --judge <judge>
   --wallet <wallet>
+  --no-auto-stake
   --yes
 ```
+
+`--wallet` comes from the coin's saved Wallet settings address. `--no-auto-stake` keeps Dendra's automatic stake builder from holding mining income on the machine key: the on-chain payout address is aligned to the configured wallet address instead. The trade-off is that the required DNDR stake must be added manually before the chain deadline. If an existing Dendra installation still has a saved `auto-stake.json` policy, run `dendra-miner stake auto-stake off` once and restart the miner so the payout switches immediately.
 
 The command runs inside the configured `dendra_kit` directory, and output is appended to the coin log. Running state is confirmed with:
 
@@ -483,7 +486,11 @@ The `temp_limit_c` setting in `settings.yaml` is validated and displayed in Sett
 
 ### Dry-run mode and autostart
 
-Dry-run mode is stored in `settings.yaml` (`dry_run: true` by default). In dry-run mode, start/stop/switch return `ActionResult` messages and planned commands without spawning or terminating processes. The CLI can override it with `--dry-run` or `--live`; the GUI shows a `DRY-RUN` badge in the header.
+Dry-run mode is stored in `settings.yaml` (`dry_run: true` by default). In dry-run mode, start/stop/switch return `ActionResult` messages and planned commands without spawning or terminating processes. The CLI can override it with `--dry-run` or `--live`; the GUI shows a `DRY-RUN` badge in the header while dry-run is active. No `LIVE` badge is shown in normal mode.
+
+### Update log pop-up
+
+On the first launch of a new version, the GUI shows a one-time "MinerHub update log" dialog describing what changed. The changelog is bundled in `minerhub/changelog.py`; `1.1.1` includes the wallet-address payout fix, Dendra `--no-auto-stake`, and the header badge change. If an older seen version is recorded, all intermediate release notes are shown; on a fresh state directory the current version's notes are shown once. The dialog is marked seen in `<state_dir>/update_seen.json` after it is dismissed, so restarting the same version does not show it again. Closing the app before dismissing leaves it pending for the next launch.
 
 Autostart is disabled by default and is applied when Settings are saved:
 
@@ -656,6 +663,7 @@ minerhub/
   vault.py              Vault client and elevation handling
   vault_helper.py       Privileged vault helper and signing implementation
   dendra_tx.py          Dendra address/tx protobuf and signing helpers
+  changelog.py          Bundled release notes and one-time update log state
   updater.py            GitHub release checks, download, verification, install
   autostart.py          Linux desktop entry / Windows Run registry
   theme.py              Colors, stylesheet and application icon
@@ -681,7 +689,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 202 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, pool parsing/evaluation, power/energy storage and thermal throttling, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, and update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 207 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, pool parsing/evaluation, power/energy storage and thermal throttling, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries, and builds both `MinerHub.exe` (windowed GUI) and `MinerHubVault.exe` (console helper). The Linux AppImage uses the same spec output in an AppDir with an `AppRun` wrapper and desktop entry.
 

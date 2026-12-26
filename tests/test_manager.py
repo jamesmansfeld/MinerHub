@@ -209,6 +209,7 @@ def test_dendra_start_and_stop_commands(tmp_path):
         "off",
         "--wallet",
         DENDRA_WALLET,
+        "--no-auto-stake",
         "--yes",
     ]
     install_call = next(

@@ -5,8 +5,11 @@ import sys
 from pathlib import Path
 from typing import Sequence
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QApplication, QMessageBox
 
+from .. import __version__
+from ..changelog import format_release_notes, mark_version_seen, pending_releases
 from ..config import ConfigError
 from ..defaults import ensure_fresh_config
 from ..manager import ManagerError
@@ -47,7 +50,23 @@ def main(argv: Sequence[str] | None = None) -> int:
         QMessageBox.critical(None, "MinerHub", f"Cannot start MinerHub:\n{exc}")
         return 2
     window.show()
+    state_dir = window.manager.settings.state_dir
+    QTimer.singleShot(0, lambda: show_update_log(window, state_dir))
     return app.exec()
+
+
+def show_update_log(window: MainWindow, state_dir: Path) -> None:
+    releases = pending_releases(state_dir, __version__)
+    if not releases:
+        return
+    box = QMessageBox(window)
+    box.setWindowTitle("MinerHub update log")
+    box.setIcon(QMessageBox.Icon.Information)
+    box.setText(f"MinerHub {__version__} - What's new")
+    box.setInformativeText(format_release_notes(releases))
+    box.setStandardButtons(QMessageBox.StandardButton.Ok)
+    box.exec()
+    mark_version_seen(state_dir, __version__)
 
 
 if __name__ == "__main__":

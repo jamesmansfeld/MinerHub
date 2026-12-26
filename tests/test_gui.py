@@ -374,6 +374,16 @@ def test_window_header_sidebar_and_pages(qapp, windows, tmp_path):
     assert window.mode_badge.text() == "DRY-RUN"
 
 
+def test_live_mode_hides_badge(qapp, windows, tmp_path):
+    window = windows(tmp_path)
+    window._apply_mode(False)
+    assert window.mode_badge.isHidden()
+    assert window.mode_badge.text() != "LIVE"
+    window._apply_mode(True)
+    assert not window.mode_badge.isHidden()
+    assert window.mode_badge.text() == "DRY-RUN"
+
+
 def test_update_button_detects_release_and_auto_installs(qapp, windows, tmp_path):
     window = windows(tmp_path)
     window._can_install_updates = True
