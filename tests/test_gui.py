@@ -10,6 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QApplication, QDialog, QFrame, QLabel
 
 from minerhub import pools as pools_module
+from minerhub import updater as updater_module
 from minerhub import wallet_creation
 from minerhub.config import CoinConfig, load_coins, load_settings
 from minerhub.gpu import GpuError, GpuStats
@@ -371,6 +372,45 @@ def test_window_header_sidebar_and_pages(qapp, windows, tmp_path):
         assert window.stack.currentWidget() is page
     assert window.mode_badge.objectName() == "BadgeDryRun"
     assert window.mode_badge.text() == "DRY-RUN"
+
+
+def test_update_button_detects_release_and_auto_installs(qapp, windows, tmp_path):
+    window = windows(tmp_path)
+    window._can_install_updates = True
+    data = b"new appimage"
+    asset = updater_module.ReleaseAsset(
+        "MinerHub-1.2.0-x86_64.AppImage",
+        "https://example.test/MinerHub-1.2.0-x86_64.AppImage",
+        len(data),
+        None,
+    )
+    release = updater_module.ReleaseInfo(
+        "v1.2.0",
+        "1.2.0",
+        (1, 2, 0),
+        "MinerHub v1.2.0",
+        "Release notes",
+        "https://example.test/release",
+        "2026-12-26T10:00:00Z",
+        (asset,),
+    )
+    plan = updater_module.UpdatePlan("1.0.0", release, asset)
+    target = tmp_path / "MinerHub.AppImage"
+    window.update_checker = lambda: plan
+    window.update_installer = lambda selected: updater_module.UpdateResult(
+        "appimage", "1.2.0", target=target, message="Update installed"
+    )
+    window.update_btn.click()
+    assert wait_for(qapp, lambda: window._update_state == "ready")
+    assert window.update_btn.text() == "Restart to update v1.2.0"
+    assert "Update installed" in window.update_btn.toolTip()
+
+    window._update_state = "idle"
+    window._update_result = None
+    window.update_checker = lambda: None
+    window.update_btn.click()
+    assert wait_for(qapp, lambda: window._update_state == "latest")
+    assert window.update_btn.text() == "Up to date"
 
 
 def test_dashboard_dry_run_start_action(qapp, windows, tmp_path):

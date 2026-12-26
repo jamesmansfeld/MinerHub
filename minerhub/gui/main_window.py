@@ -1,17 +1,21 @@
 from __future__ import annotations
 
+import subprocess
 import time
 import uuid
 from pathlib import Path
 from typing import Any, Callable
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt, QTimer, QUrl
+from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (
+    QApplication,
     QButtonGroup,
     QFrame,
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QMessageBox,
     QPushButton,
     QStackedWidget,
     QVBoxLayout,
@@ -21,6 +25,8 @@ from PySide6.QtWidgets import (
 from .. import __version__
 from ..config import ConfigError
 from .. import pools
+from .. import updater as updater_module
+from ..updater import UpdatePlan, UpdateResult
 from ..gpu import GpuStats, read_gpu_stats
 from ..manager import ActionResult, ManagerError, MiningManager, StatusReport
 from ..power import EnergyStore, sample_nvidia_smi_power
@@ -41,6 +47,7 @@ from .pages.wallets import WalletSettingsPage
 
 class MainWindow(QMainWindow):
     wallet_refresh_interval_s = 20.0
+    update_check_interval_ms = 6 * 60 * 60 * 1000
 
     def __init__(
         self,
@@ -52,6 +59,9 @@ class MainWindow(QMainWindow):
         power_sampler: Callable[[], tuple[float, float]] | None = None,
         pool_evaluator: Callable[[dict], dict] | None = None,
         vault_client: VaultClient | None = None,
+        update_checker: Callable[[], UpdatePlan | None] | None = None,
+        update_installer: Callable[[UpdatePlan], UpdateResult] | None = None,
+        auto_update: bool | None = None,
     ) -> None:
         super().__init__()
         self.config_dir = Path(config_dir).expanduser()
@@ -61,6 +71,17 @@ class MainWindow(QMainWindow):
         self.gpu_reader = gpu_reader or read_gpu_stats
         self.power_sampler = power_sampler or sample_nvidia_smi_power
         self.pool_evaluator = pool_evaluator or pools.evaluate_pools
+        self.update_checker = update_checker or updater_module.check_for_update
+        self.update_installer = update_installer or updater_module.perform_update
+        self._auto_update_enabled = (
+            updater_module.auto_update_supported() if auto_update is None else bool(auto_update)
+        )
+        self._can_install_updates = updater_module.auto_update_supported() or update_installer is not None
+        self._update_plan: UpdatePlan | None = None
+        self._update_result: UpdateResult | None = None
+        self._update_state = "idle"
+        self._update_busy = False
+        self._update_tooltip = "Check GitHub Releases for a newer EXE or AppImage."
         self.pool_evaluations: dict[str, pools.PoolEvaluation] = {}
         self._pools_busy = False
         self.energy_store = EnergyStore(self.manager.settings.resolved_state_dir / "energy.json")
@@ -129,6 +150,18 @@ class MainWindow(QMainWindow):
         self._pools_timer.start()
         self.refresh_pools()
 
+        self._update_timer = QTimer(self)
+        self._update_timer.setInterval(self.update_check_interval_ms)
+        self._update_timer.timeout.connect(lambda: self.check_for_updates(auto=True))
+        self._startup_update_timer = QTimer(self)
+        self._startup_update_timer.setSingleShot(True)
+        self._startup_update_timer.setInterval(2000)
+        self._startup_update_timer.timeout.connect(lambda: self.check_for_updates(auto=True))
+        self._render_update_button()
+        if self._auto_update_enabled:
+            self._update_timer.start()
+            self._startup_update_timer.start()
+
     def _build_ui(self) -> None:
         central = QWidget()
         central.setObjectName("Central")
@@ -150,6 +183,12 @@ class MainWindow(QMainWindow):
         header_layout.addStretch(1)
         self.mode_badge = Badge("DRY-RUN", "dry")
         header_layout.addWidget(self.mode_badge)
+        self.update_btn = QPushButton("Check updates")
+        self.update_btn.setObjectName("PillButton")
+        self.update_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.update_btn.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        self.update_btn.clicked.connect(self._on_update_button_clicked)
+        header_layout.addWidget(self.update_btn)
         header_layout.addWidget(label(f"v{__version__}", "VersionTag"))
         root.addWidget(header)
 
@@ -259,6 +298,182 @@ class MainWindow(QMainWindow):
         else:
             self.mode_badge.set_state("live", "LIVE")
             self.mode_badge.setToolTip("Live mode: actions start and stop real miners.")
+
+    def _render_update_button(self) -> None:
+        plan = self._update_plan
+        version = plan.version_text if plan is not None else ""
+        self.update_btn.setToolTip(self._update_tooltip)
+        if self._update_busy:
+            self.update_btn.setEnabled(False)
+            if self._update_state == "downloading":
+                self.update_btn.setText(f"Downloading v{version}…")
+            else:
+                self.update_btn.setText("Checking…")
+            return
+        if self._update_state == "latest":
+            self.update_btn.setText("Up to date")
+        elif self._update_state == "available":
+            self.update_btn.setText(f"Update v{version} available")
+        elif self._update_state == "ready":
+            self.update_btn.setText(f"Restart to update v{version}")
+        elif self._update_state == "error" and plan is not None and plan.asset is not None and self._can_install_updates:
+            self.update_btn.setText(f"Retry update v{version}")
+        else:
+            self.update_btn.setText("Check updates")
+        self.update_btn.setEnabled(True)
+
+    def _reset_latest_update_button(self) -> None:
+        if self._update_state == "latest":
+            self._update_state = "idle"
+            self._render_update_button()
+
+    def check_for_updates(self, auto: bool = False) -> None:
+        if self._update_busy:
+            return
+        if auto and self._update_state in ("ready", "downloading"):
+            return
+        self._update_busy = True
+        self._update_state = "checking"
+        self._update_tooltip = "Checking GitHub Releases for updates…"
+        self._render_update_button()
+        checker = self.update_checker
+
+        def done(plan: UpdatePlan | None) -> None:
+            self._update_busy = False
+            self._update_plan = plan
+            if plan is None:
+                self._update_state = "latest"
+                self._update_tooltip = f"MinerHub v{__version__} is up to date."
+                self._render_update_button()
+                QTimer.singleShot(4000, self._reset_latest_update_button)
+                return
+            if plan.asset is None:
+                self._update_state = "available"
+                self._update_tooltip = (
+                    f"MinerHub v{plan.version_text} is available, but this release has no package "
+                    "for this platform yet."
+                )
+                self._render_update_button()
+                return
+            self._update_tooltip = (
+                f"MinerHub v{plan.version_text} is available. "
+                + (
+                    "Downloading and installing automatically."
+                    if self._can_install_updates
+                    else "Click to open the release page."
+                )
+            )
+            if self._can_install_updates:
+                self._download_and_install_update(plan, manual=not auto)
+            else:
+                self._update_state = "available"
+                self._render_update_button()
+
+        def failed(message: str) -> None:
+            self._update_busy = False
+            self._update_state = "error"
+            self._update_tooltip = f"Update check failed: {message}"
+            self._render_update_button()
+            if not auto:
+                QMessageBox.warning(self, "Update check failed", message)
+
+        self._start_task(checker, done, failed)
+
+    def _download_and_install_update(self, plan: UpdatePlan, manual: bool = False) -> None:
+        if self._update_busy:
+            return
+        self._update_busy = True
+        self._update_state = "downloading"
+        self._update_tooltip = f"Downloading and installing MinerHub v{plan.version_text}…"
+        self._render_update_button()
+        installer = self.update_installer
+
+        def done(result: UpdateResult) -> None:
+            self._update_busy = False
+            self._update_result = result
+            self._update_state = "ready"
+            self._update_tooltip = result.message or (
+                f"MinerHub v{plan.version_text} is ready. Restart to use it."
+            )
+            self._render_update_button()
+
+        def failed(message: str) -> None:
+            self._update_busy = False
+            self._update_state = "error"
+            self._update_tooltip = f"Update install failed: {message}"
+            self._render_update_button()
+            if manual:
+                QMessageBox.warning(self, "Update failed", message)
+
+        self._start_task(lambda: installer(plan), done, failed)
+
+    def _on_update_button_clicked(self) -> None:
+        if self._update_busy:
+            return
+        plan = self._update_plan
+        if self._update_state == "ready":
+            self._restart_for_update()
+            return
+        if (
+            self._update_state == "error"
+            and plan is not None
+            and plan.asset is not None
+            and self._can_install_updates
+        ):
+            self._download_and_install_update(plan, manual=True)
+            return
+        if plan is not None and (
+            self._update_state == "available"
+            or (self._update_plan is not None and not self._can_install_updates)
+        ):
+            self._open_release_page(plan.release.html_url)
+            return
+        self.check_for_updates(auto=False)
+
+    def _open_release_page(self, url: str) -> None:
+        if not QDesktopServices.openUrl(QUrl(url)):
+            self._update_tooltip = f"Open the release page manually: {url}"
+            self._render_update_button()
+
+    def _restart_for_update(self) -> None:
+        result = self._update_result
+        if result is None:
+            return
+        if result.kind == "appimage":
+            if result.target is None:
+                return
+            try:
+                subprocess.Popen(
+                    [str(result.target)],
+                    stdin=subprocess.DEVNULL,
+                    stdout=subprocess.DEVNULL,
+                    stderr=subprocess.DEVNULL,
+                    start_new_session=True,
+                    close_fds=True,
+                )
+            except OSError as exc:
+                self._update_tooltip = (
+                    f"Could not restart automatically: {exc}. Close and reopen MinerHub."
+                )
+                self._render_update_button()
+                return
+            self._close_for_update()
+        elif result.kind == "windows":
+            if result.relaunch_flag is not None:
+                try:
+                    result.relaunch_flag.parent.mkdir(parents=True, exist_ok=True)
+                    result.relaunch_flag.write_text("relaunch\n", encoding="utf-8")
+                except OSError as exc:
+                    self._update_tooltip = f"Could not request restart: {exc}"
+                    self._render_update_button()
+                    return
+            self._close_for_update()
+
+    def _close_for_update(self) -> None:
+        self.close()
+        app = QApplication.instance()
+        if app is not None:
+            app.quit()
 
     def _start_task(
         self,
@@ -576,6 +791,12 @@ class MainWindow(QMainWindow):
     def closeEvent(self, event) -> None:
         self._power_timer.stop()
         self._pools_timer.stop()
+        update_timer = getattr(self, "_update_timer", None)
+        if update_timer is not None:
+            update_timer.stop()
+        startup_update_timer = getattr(self, "_startup_update_timer", None)
+        if startup_update_timer is not None:
+            startup_update_timer.stop()
         self.energy_store.flush(force=True)
         self.thermal.release()
         super().closeEvent(event)
