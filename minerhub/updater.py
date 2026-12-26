@@ -272,19 +272,9 @@ def choose_asset(
     def score(asset: ReleaseAsset) -> int | None:
         name = asset.name.lower()
         if plat.startswith("win"):
-            if name.endswith(".zip"):
-                if "win" in name:
-                    base = 200
-                elif "minerhub" in name and not any(
-                    tag in name for tag in ("linux", "mac", "darwin", "osx", "appimage")
-                ):
-                    base = 150
-                else:
-                    return None
-            elif name.endswith(".exe") and "vault" not in name:
-                base = 100
-            else:
+            if not name.endswith(".exe") or "vault" in name:
                 return None
+            base = 200
             if ("arm64" in name or "aarch64" in name) and not is_arm:
                 return None
             if ("x86_64" in name or "amd64" in name or "x64" in name or "win64" in name) and not is_x64:
@@ -335,6 +325,8 @@ def check_for_update(
     if release.version <= current:
         return None
     asset = choose_asset(release, platform=platform, machine=machine)
+    if asset is None:
+        return None
     return UpdatePlan(current_version=current_version, release=release, asset=asset)
 
 

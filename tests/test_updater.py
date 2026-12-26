@@ -107,6 +107,12 @@ def test_fetch_latest_release_and_check_for_update():
                 "state": "uploaded",
             },
             {
+                "name": "MinerHub-1.2.0.exe",
+                "browser_download_url": "https://example.test/MinerHub.exe",
+                "size": 2345,
+                "digest": "sha256:" + "b" * 64,
+            },
+            {
                 "name": "MinerHub-1.2.0-x86_64.AppImage",
                 "browser_download_url": "https://example.test/minerhub.AppImage",
                 "size": 4321,
@@ -120,7 +126,7 @@ def test_fetch_latest_release_and_check_for_update():
     release = updater.fetch_latest_release(opener=opener)
     assert release.tag == "v1.2.0"
     assert release.version_text == "1.2.0"
-    assert len(release.assets) == 3
+    assert len(release.assets) == 4
     assert release.assets[0].digest == "sha256:" + "a" * 64
 
     plan = updater.check_for_update(current_version="1.0.0", opener=FakeOpener(raw), platform="linux", machine="x86_64")
@@ -131,10 +137,39 @@ def test_fetch_latest_release_and_check_for_update():
 
     win_plan = updater.check_for_update(current_version="1.0.0", opener=FakeOpener(raw), platform="win32", machine="AMD64")
     assert win_plan is not None and win_plan.asset is not None
-    assert win_plan.asset.name == "MinerHub-1.2.0-windows-x64.zip"
+    assert win_plan.asset.name == "MinerHub-1.2.0.exe"
 
     assert updater.check_for_update(current_version="1.2.0", opener=FakeOpener(raw), platform="linux", machine="x86_64") is None
     assert updater.check_for_update(current_version="2.0.0", opener=FakeOpener(raw), platform="linux", machine="x86_64") is None
+
+    zip_only = release_payload(
+        assets=[
+            {
+                "name": "MinerHub-1.2.0-windows-x64.zip",
+                "browser_download_url": "https://example.test/win.zip",
+                "size": 1234,
+            }
+        ]
+    )
+    zip_raw = updater.json.dumps(zip_only).encode("utf-8")
+    assert updater.check_for_update(current_version="1.0.0", opener=FakeOpener(zip_raw), platform="win32", machine="AMD64") is None
+
+    no_appimage = release_payload(
+        assets=[
+            {
+                "name": "MinerHub-1.2.0-windows-x64.zip",
+                "browser_download_url": "https://example.test/win.zip",
+                "size": 1234,
+            },
+            {
+                "name": "MinerHub-1.2.0.exe",
+                "browser_download_url": "https://example.test/MinerHub.exe",
+                "size": 2345,
+            },
+        ]
+    )
+    no_appimage_raw = updater.json.dumps(no_appimage).encode("utf-8")
+    assert updater.check_for_update(current_version="1.0.0", opener=FakeOpener(no_appimage_raw), platform="linux", machine="x86_64") is None
 
 
 def test_choose_asset_prefers_matching_platform_and_architecture():
@@ -156,8 +191,8 @@ def test_choose_asset_prefers_matching_platform_and_architecture():
     )
     assert updater.choose_asset(release, platform="linux", machine="x86_64").name.endswith("x86_64.AppImage")
     assert updater.choose_asset(release, platform="linux", machine="aarch64").name.endswith("arm64.AppImage")
-    assert updater.choose_asset(release, platform="win32", machine="AMD64").name.endswith("windows-x64.zip")
-    assert updater.choose_asset(release, platform="win32", machine="ARM64").name.endswith("windows-arm64.zip")
+    assert updater.choose_asset(release, platform="win32", machine="AMD64").name == "MinerHub-1.2.0.exe"
+    assert updater.choose_asset(release, platform="win32", machine="ARM64").name == "MinerHub-1.2.0.exe"
     raw_only = updater.ReleaseInfo(
         tag="v1.2.0",
         version_text="1.2.0",
@@ -170,6 +205,17 @@ def test_choose_asset_prefers_matching_platform_and_architecture():
     )
     assert updater.choose_asset(raw_only, platform="win32", machine="AMD64").name.endswith(".exe")
     assert updater.choose_asset(raw_only, platform="linux", machine="x86_64") is None
+    zip_only = updater.ReleaseInfo(
+        tag="v1.2.0",
+        version_text="1.2.0",
+        version=(1, 2, 0),
+        name="x",
+        notes="",
+        html_url="",
+        published_at="",
+        assets=(updater.ReleaseAsset("MinerHub-1.2.0-windows-x64.zip", "https://example.test/win"),),
+    )
+    assert updater.choose_asset(zip_only, platform="win32", machine="AMD64") is None
 
 
 def test_download_asset_verifies_digest_and_size(tmp_path):

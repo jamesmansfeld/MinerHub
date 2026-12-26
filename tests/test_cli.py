@@ -28,7 +28,13 @@ def test_cli_dry_run_start_prints_plan_without_side_effects(tmp_path, capsys):
     assert not (config.parent / "state").exists()
 
 
-def test_cli_live_start_fails_when_binary_missing(tmp_path, capsys):
+def test_cli_live_start_fails_when_binary_missing(tmp_path, capsys, monkeypatch):
+    from minerhub import dependencies
+
+    def fail_download(coin, settings, log=None):
+        raise dependencies.DependencyError("SRBMiner binary not found")
+
+    monkeypatch.setattr(dependencies, "ensure_coin_dependencies", fail_download)
     config = write_config(tmp_path, dry_run=True, coins={"pearl": coin_data("pearl")})
     code = main(["--config-dir", str(config), "start", "pearl", "--live"])
     assert code == 1

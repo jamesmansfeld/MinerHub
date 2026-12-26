@@ -55,8 +55,8 @@ MinerHub runs only official external miners and wallet tools. It does not contai
 - Python 3.11 or newer to run from source.
 - PySide6, PyYAML, nvidia-ml-py, psutil, pyqtgraph, cryptography, eth-account, eth-keys, eth-utils and rlp (declared in `pyproject.toml`).
 - NVIDIA GPU and NVML (`pynvml`) for GPU monitoring. `nvidia-smi` is used for the power-sampling energy estimate.
-- **SRBMiner-Multi** downloaded separately for the `srbminer` runner. It is not bundled in the repository; place it at the configured path.
-- **Dendra official kit** (`dendra-network`, including `deploy/mainnet-miner/install.sh`), Docker and Docker Compose for the `dendra` runner. The Dendra runner uses `bash`, so it is intended for Linux environments.
+- **SRBMiner-Multi** for the `srbminer` runner. It is not bundled in the repository; MinerHub installs the official build automatically on the first live start of an SRBMiner coin on both Windows and Linux (see [Automatic dependency installation](#automatic-dependency-installation)).
+- **Dendra official kit** (`dendra-network`, including `deploy/mainnet-miner/install.sh`), Docker and Docker Compose for the `dendra` runner. The Dendra runner uses `bash`; on Windows the prerequisite installers and kit clone are bootstrapped automatically (Docker Desktop/WSL 2 must be running), and on Linux missing git/curl/ssh-keygen/bash/Docker/Compose packages and a missing kit clone are installed automatically when possible.
 - Administrator access for Vault operations:
   - Linux: `pkexec` (preferred) or `sudo`.
   - Windows: the application must be running as Administrator.
@@ -158,6 +158,30 @@ Package it with:
 ARCH=x86_64 appimagetool --no-appstream MinerHub.AppDir MinerHub-1.1.1-x86_64.AppImage
 ```
 
+## Automatic dependency installation
+
+When a coin is started in **live** mode and its required miner/tooling is missing, `MiningManager` runs `minerhub/dependencies.py` before invoking the runner on both Windows and Linux. Dry-run mode does not install anything. Progress and errors are appended to the coin's log as `[minerhub] ...` lines and failures are shown in the normal action result. When the binary/kit already exists, the checks return immediately and no network access is performed.
+
+### Windows
+
+- **SRBMiner coins** (Pearl, Xelis, Zano, Ergo, Quai, Neurai, Ravencoin, Ethereum Classic, Quantus):
+  - If the configured `miner_paths.srbminer` binary does not exist, MinerHub appends `.exe` when needed and downloads the latest official `doktor83/SRBMiner-Multi` Windows x64 ZIP from GitHub Releases.
+  - The download is checked against the GitHub asset size and SHA-256 digest before extraction. The official pinned fallback `SRBMiner-Multi-4-0-0-win64.zip` is used if the release API is unavailable.
+  - The archive is extracted into a private temporary directory, `SRBMiner-MULTI.exe` is copied to the configured binary path, and companion files (`WinRing0x64.sys`, `Help/`, `ReadMe.txt`) are installed alongside it in the same directory.
+  - If `vcruntime140.dll` is missing from `%SystemRoot%\System32`, winget installs `Microsoft.VCRedist.2015+.x64` first. If winget is unavailable or the install cannot complete, the Start action fails with an explanatory message.
+  - The default fresh Windows path is `~/miners/SRBMiner-MULTI.exe`. Subsequent starts skip the download because the binary exists.
+- **Dendra coins**:
+  - If the configured kit directory/install script is missing, MinerHub installs Git for Windows with winget when `git` is unavailable, then clones `https://github.com/DendraNetwork/dendra-network.git` into the configured `dendra_kit` directory.
+  - If Docker is unavailable, winget installs `Docker.DockerDesktop`. If the Docker engine is not running, MinerHub attempts to start Docker Desktop and waits up to 90 seconds for `docker version` to succeed; if it still is not ready, Start fails with instructions to finish WSL 2/Docker Desktop setup and retry.
+  - Bash for the Dendra installer is resolved from `PATH` or the Git for Windows installation (`C:\Program Files\Git\bin\bash.exe` etc.) and used for the Dendra install command.
+- **Permissions:** winget installers may require elevation/UAC and a restart (especially Docker Desktop/WSL 2). MinerHub runs these helpers with no console window; a failed or cancelled UAC prompt is reported as a dependency error rather than hanging silently.
+
+### Linux
+
+- **SRBMiner coins:** if the configured `miner_paths.srbminer` binary is missing, MinerHub downloads the latest official `doktor83/SRBMiner-Multi` Linux x64 `.tar.gz`, verifies its GitHub size/SHA-256 digest, safely extracts it (rejecting absolute/traversal paths and non-regular entries), copies `SRBMiner-MULTI` plus companion files into the binary's directory, and marks the binary executable (`0755`). The pinned `SRBMiner-Multi-4-0-0-Linux.tar.gz` is used as an offline fallback if the release API fails.
+- **Dendra coins:** if the kit directory/install script is missing, MinerHub ensures `git`, `curl`, `ssh-keygen` and `bash` are available (installing missing packages with `apt-get`, `dnf` or `pacman` through root, `pkexec` or passwordless `sudo`), clones `https://github.com/DendraNetwork/dendra-network.git` into `dendra_kit`, then verifies Docker and Docker Compose v2. Missing `docker.io`/`docker-compose-v2` (or distro equivalents) are installed with the detected package manager and `systemctl enable --now docker` is attempted when the daemon is not running. If elevation cannot be obtained non-interactively or the daemon still is not running, Start fails with a clear message instead of hanging.
+- Existing kits with `install.sh` already present skip the clone path; Dendra then reports its normal first-time `sudo`/terminal guidance if required.
+
 ## Automatic updates
 
 Packaged builds check for newer releases from the public GitHub Releases API (`jamesmansfeld/MinerHub/releases/latest`). The check runs automatically about two seconds after startup and then every six hours. A clickable update control is always shown in the application header; in a source checkout it performs the same check on demand, while packaged builds also download and install automatically.
@@ -167,7 +191,7 @@ The update flow (`minerhub/updater.py`) is:
 1. Fetch the latest published (non-draft, non-prerelease) GitHub release and compare its semantic tag with `minerhub.__version__` (for example `v1.1.1` is newer than `v1.1.0`). The request sends a MinerHub user agent and asks for the GitHub v3 JSON API.
 2. Choose the matching asset from the release:
    - Linux: an `.AppImage` asset, preferring `x86_64`/`amd64` builds on x86_64 machines (and matching ARM assets on ARM machines).
-   - Windows: the standalone `.exe` asset (or a legacy `.zip` package when provided for older onedir installations).
+   - Windows: a standalone `.exe` asset only. Zip archives are never offered as Windows updates.
 3. Download the asset to a temporary file while streaming it and computing SHA-256. When the GitHub API provides an asset `digest` (`sha256:...`), or an asset size, the download is rejected and removed if the digest or size does not match.
 4. Install automatically:
    - **Linux AppImage:** downloads to a temporary file next to the running AppImage, verifies it, marks it executable, and atomically replaces the AppImage with `os.replace`. The new version is used the next time the AppImage starts.
@@ -176,7 +200,7 @@ The update flow (`minerhub/updater.py`) is:
 5. Update the header control:
    - `Checking…` while querying GitHub.
    - `Up to date` briefly when already current.
-   - `Update vX.Y.Z available` in source mode, or when the release has no compatible asset; clicking opens the release page.
+   - If a release has no `.AppImage` in Linux or no `.exe` on Windows, it is treated as **no update available** (the check returns no plan; the button stays `Check updates`/`Up to date`).
    - `Downloading vX.Y.Z…` while the asset is fetched.
    - `Restart to update vX.Y.Z` once installation is staged/complete. Clicking restarts the AppImage immediately, or on Windows requests the helper to relaunch after it swaps the folder. Without clicking, the update still applies automatically on the next launch (AppImage) or when MinerHub exits (Windows).
    - Tooltips report errors such as offline network, GitHub rate limits, checksum size/digest mismatch, a non-writable installation folder, or a missing package. Automatic background failures are silent apart from the tooltip; manual checks show a warning dialog.
@@ -187,7 +211,7 @@ Release requirements for automatic updates:
 
 - The release tag must be a newer version than the installed `1.1.0` package version.
 - Assets must be uploaded to a GitHub Release (draft and prerelease releases are ignored).
-- Provide a standalone `MinerHub.exe` (single-file Windows build) and/or `MinerHub-<version>-x86_64.AppImage` for Linux. `MinerHub.exe` is now the expected Windows asset; zip archives are only for legacy onedir builds.
+- Provide a standalone `.exe` (such as `MinerHub.exe`) for Windows and/or an `.AppImage` (such as `MinerHub-<version>-x86_64.AppImage`) for Linux. Linux updates require an AppImage asset; Windows updates require an EXE asset. Releases containing only a zip or another asset type are ignored by the update checker for that platform.
 - For best integrity, let GitHub compute the asset SHA-256 digest; the updater verifies it when present.
 
 ## Command-line interface
@@ -619,7 +643,7 @@ The helper `send_dendra_from_vault` then:
 
 ### Dashboard
 
-Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count and live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
+Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count and live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The page sits inside a transparent vertical `QScrollArea` whose content enforces its minimum layout size, so the Dashboard scrolls smoothly when the window is shorter than the dashboard content on both Windows and Linux. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
 
 ### Coins
 
@@ -676,6 +700,7 @@ minerhub/
   vault_helper.py       Privileged vault helper and signing implementation
   dendra_tx.py          Dendra address/tx protobuf and signing helpers
   changelog.py          Bundled release notes and one-time update log state
+  dependencies.py       Windows/Linux automatic SRBMiner/Dendra dependency installer
   updater.py            GitHub release checks, download, verification, install
   autostart.py          Linux desktop entry / Windows Run registry
   theme.py              Colors, Fusion style, bundled fonts and application icon
@@ -703,7 +728,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 220 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 229 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 

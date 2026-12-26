@@ -5,10 +5,13 @@ import time
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QComboBox,
+    QFrame,
     QHBoxLayout,
     QLabel,
+    QLayout,
     QPlainTextEdit,
     QPushButton,
+    QScrollArea,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -52,9 +55,21 @@ class DashboardPage(QWidget):
         self.log_timer.start()
 
     def _build(self) -> None:
-        root = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        self.scroll_area = QScrollArea(self)
+        self.scroll_area.setObjectName("PageScroll")
+        self.scroll_area.setWidgetResizable(True)
+        self.scroll_area.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroll_area.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        content = QWidget()
+        content.setObjectName("DashboardContent")
+        root = QVBoxLayout(content)
         root.setContentsMargins(24, 20, 24, 20)
         root.setSpacing(16)
+        root.setSizeConstraint(QLayout.SizeConstraint.SetMinimumSize)
+        outer.addWidget(self.scroll_area)
         root.addWidget(
             PageHeading(
                 "Dashboard",
@@ -167,12 +182,13 @@ class DashboardPage(QWidget):
         self.log_view = QPlainTextEdit()
         self.log_view.setObjectName("LogView")
         self.log_view.setReadOnly(True)
-        self.log_view.setMinimumHeight(150)
+        self.log_view.setMinimumHeight(180)
         self.log_view.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
         self.log_view.setPlaceholderText("Miner output will appear here once a coin is started.")
         self.log_view.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Expanding)
         log_card.layout.addWidget(self.log_view, 1)
         root.addWidget(log_card, 1)
+        self.scroll_area.setWidget(content)
 
     def reload(self) -> None:
         self._last_log_text = None

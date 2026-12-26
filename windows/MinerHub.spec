@@ -16,6 +16,7 @@ hiddenimports = [
     "pyqtgraph",
     "yaml",
     "minerhub.changelog",
+    "minerhub.dependencies",
     "minerhub.dendra_logs",
     "minerhub.dendra_tx",
     "minerhub.session",

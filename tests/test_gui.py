@@ -389,6 +389,21 @@ def test_window_header_sidebar_and_pages(qapp, windows, tmp_path):
     assert window.mode_badge.text() == "DRY-RUN"
 
 
+def test_dashboard_is_scrollable_when_window_is_small(qapp, windows, tmp_path):
+    from PySide6.QtWidgets import QScrollArea
+
+    window = windows(tmp_path)
+    window.resize(960, 640)
+    window.show()
+    qapp.processEvents()
+    scroll = window.dashboard.scroll_area
+    assert isinstance(scroll, QScrollArea)
+    assert scroll.widgetResizable() is True
+    assert window.dashboard.layout().count() == 1
+    assert scroll.verticalScrollBar().maximum() > 0
+    window.close()
+
+
 def test_live_mode_hides_badge(qapp, windows, tmp_path):
     window = windows(tmp_path)
     window._apply_mode(False)

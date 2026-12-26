@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+from . import dependencies
 from .config import CoinConfig, ConfigError, Settings
 from .executor import ExecutorError, SystemExecutor, read_tail
 
@@ -101,9 +102,12 @@ class PearlRunner(Runner):
 
     def _binary(self) -> Path:
         try:
-            return self.settings.path("srbminer")
+            binary = self.settings.path("srbminer")
         except ConfigError as exc:
             raise RunnerError(str(exc)) from exc
+        if dependencies.is_windows() and binary.suffix.lower() != ".exe" and not binary.is_file():
+            return binary.with_name(binary.name + ".exe")
+        return binary
 
     def _wallet(self) -> str:
         return self.coin.wallet.strip() or "<ADDRESS>"
@@ -226,12 +230,27 @@ class DendraRunner(Runner):
     def _project(self) -> str:
         return str(self.coin.option("project"))
 
+    def _docker(self) -> str:
+        if dependencies.is_windows():
+            return dependencies.find_docker() or "docker"
+        return "docker"
+
+    def _bash(self) -> str:
+        if dependencies.is_windows():
+            bash = dependencies.find_bash()
+            if not bash:
+                raise RunnerError(
+                    "Bash (Git for Windows) is required for Dendra but was not found."
+                )
+            return bash
+        return "bash"
+
     def _compose_argv(self, *args: str) -> list[str]:
-        return ["docker", "compose", "-p", self._project(), *args]
+        return [self._docker(), "compose", "-p", self._project(), *args]
 
     def install_argv(self, apply: bool = True) -> list[str]:
         argv = [
-            "bash",
+            self._bash(),
             str(self.coin.option("install_script")),
             "--network",
             str(self.coin.option("network")),
@@ -430,7 +449,7 @@ class DendraRunner(Runner):
                 return fallback
             result = self._run(
                 [
-                    "docker",
+                    self._docker(),
                     "inspect",
                     "--format",
                     "{{.State.Pid}}|{{.State.StartedAt}}",

@@ -6,6 +6,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Iterator
 
+from . import dependencies
 from .config import CoinConfig, Settings, load_all
 from .executor import SystemExecutor
 from .runners import DendraRunner, PearlRunner, PlannedCommand, Runner, RunnerError, build_runner
@@ -389,6 +390,19 @@ class MiningManager:
         messages.append(f"Would start {coin.name}")
         return ActionResult(True, "switch", coin.id, True, messages, commands)
 
+    def _dependency_log(self, coin_id: str):
+        path = self.settings.log_dir / f"{coin_id}.log"
+
+        def write(message: str) -> None:
+            try:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                with open(path, "a", encoding="utf-8", errors="replace") as handle:
+                    handle.write(f"[minerhub] {message}\n")
+            except OSError:
+                pass
+
+        return write
+
     def _real_start(self, coin: CoinConfig) -> ActionResult:
         with self._locked():
             state = self._load_state()
@@ -430,6 +444,14 @@ class MiningManager:
                 )
             self._save_state(state)
             runner = self.runners[coin.id]
+            try:
+                dependencies.ensure_coin_dependencies(
+                    coin,
+                    self.settings,
+                    log=self._dependency_log(coin.id),
+                )
+            except dependencies.DependencyError as exc:
+                return ActionResult(False, "start", coin.id, False, [str(exc)])
             try:
                 entry = runner.start()
             except RunnerError as exc:

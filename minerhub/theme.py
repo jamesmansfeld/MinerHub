@@ -393,6 +393,16 @@ QCheckBox {
     color: $TEXT;
     spacing: 8px;
 }
+QScrollArea#PageScroll {
+    background: transparent;
+    border: none;
+}
+QScrollArea#PageScroll > QWidget > QWidget {
+    background: transparent;
+}
+QWidget#DashboardContent {
+    background: transparent;
+}
 QScrollBar:vertical {
     background: transparent;
     width: 10px;
