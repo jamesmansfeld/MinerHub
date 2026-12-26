@@ -47,7 +47,7 @@ class DashboardPage(QWidget):
         self._thermal_throttled = False
         self._gpu_stats: GpuStats | None = None
         self.gpu_power_w: float | None = None
-        self.energy_totals: dict[str, float] = {}
+        self.energy_values: dict[str, float] = {}
         self.session_mined_values: dict[str, object] = {}
         self._build()
         self.log_timer = QTimer(self)
@@ -176,7 +176,10 @@ class DashboardPage(QWidget):
         gpu_card.layout.addWidget(self.gpu_util_label)
         self.gpu_detail_label = label("", "BalanceText")
         gpu_card.layout.addWidget(self.gpu_detail_label)
-        self.gpu_energy_label = label("Energy used: —", "MutedText")
+        self.gpu_energy_label = label("Energy this session: —", "MutedText")
+        self.gpu_energy_label.setToolTip(
+            "Energy integrated while the current miner session is running; resets when a new session starts."
+        )
         gpu_card.layout.addWidget(self.gpu_energy_label)
         self.gpu_hint_label = label("Waiting for GPU stats…", "Hint")
         self.gpu_hint_label.setWordWrap(True)
@@ -299,8 +302,8 @@ class DashboardPage(QWidget):
         self._gpu_error = message
         self._render_gpu_hint()
 
-    def update_energy(self, totals: dict[str, float]) -> None:
-        self.energy_totals = dict(totals)
+    def update_energy(self, values: dict[str, float]) -> None:
+        self.energy_values = dict(values)
         self._update_energy_label()
 
     def update_session_mined(self, values: dict[str, object]) -> None:
@@ -316,10 +319,13 @@ class DashboardPage(QWidget):
     def _update_energy_label(self) -> None:
         coin = self._selected_coin()
         if coin is None:
-            self.gpu_energy_label.setText("Energy used: —")
+            self.gpu_energy_label.setText("Energy this session: —")
             return
-        kwh = self.energy_totals.get(coin.id, 0.0)
-        self.gpu_energy_label.setText(f"{coin.name} energy used: {kwh:,.4f} kWh")
+        kwh = self.energy_values.get(coin.id)
+        if kwh is None:
+            self.gpu_energy_label.setText("Energy this session: —")
+            return
+        self.gpu_energy_label.setText(f"{coin.name} energy this session: {kwh:,.4f} kWh")
 
     def set_thermal_throttled(self, active: bool) -> None:
         self._thermal_throttled = active

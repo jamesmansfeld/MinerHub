@@ -1188,35 +1188,74 @@ def test_dashboard_shows_wattage_and_energy_used(qapp, windows, tmp_path):
                 recorded=True,
                 active=True,
                 pid=424242,
+                started_at=1000.0,
                 uptime_s=1.0,
             )
         ],
     )
+    window._refresh_session_energy()
     window._last_power_ts = time.monotonic() - 36.0
     window.refresh_power()
     assert wait_for(
-        qapp, lambda: "Pearl energy used: 0.0010 kWh" in dashboard.gpu_energy_label.text()
+        qapp, lambda: "Pearl energy this session: 0.0010 kWh" in dashboard.gpu_energy_label.text()
     )
     assert dashboard.gpu_detail_label.text() == "1.0 GB / 8.0 GB VRAM | 57 °C | Fan 95% | 100 W"
-    assert 0.0009 < window.energy_store.get("pearl") < 0.0012
+    assert 0.0009 < window.energy_store.get("pearl", "424242:1000.000") < 0.0012
+    window.energy_store.flush(force=True)
     energy_file = tmp_path / "state" / "energy.json"
     assert energy_file.exists()
     data = json.loads(energy_file.read_text(encoding="utf-8"))
-    assert data["coins"]["pearl"] == pytest.approx(0.001, abs=0.0002)
+    assert data["coins"]["pearl"]["kwh"] == pytest.approx(0.001, abs=0.0002)
+    assert data["coins"]["pearl"]["session_key"] == "424242:1000.000"
 
 
-def test_dashboard_shows_persisted_energy(qapp, windows, tmp_path):
-    state_dir = tmp_path / "state"
-    state_dir.mkdir(parents=True, exist_ok=True)
-    (state_dir / "energy.json").write_text(
-        json.dumps({"coins": {"pearl": 0.0123}}), encoding="utf-8"
-    )
+def test_dashboard_shows_persisted_session_energy_and_resets_on_new_session(qapp, windows, tmp_path):
+    from minerhub.power import EnergyStore
+
     window = windows(tmp_path)
     dashboard = window.dashboard
     assert wait_for(qapp, lambda: dashboard.coin_name.text() == "Pearl")
-    assert wait_for(
-        qapp, lambda: "Pearl energy used: 0.0123 kWh" in dashboard.gpu_energy_label.text()
+    window._status_timer.stop()
+    state_dir = tmp_path / "state"
+    state_dir.mkdir(parents=True, exist_ok=True)
+    (state_dir / "energy.json").write_text(
+        json.dumps(
+            {
+                "coins": {
+                    "pearl": {"session_key": "515151:1000.000", "kwh": 0.0123}
+                }
+            }
+        ),
+        encoding="utf-8",
     )
+    window.energy_store = EnergyStore(state_dir / "energy.json")
+    report = StatusReport(
+        dry_run=False,
+        active_coin="pearl",
+        coins=[
+            CoinStatus(
+                id="pearl",
+                name="Pearl",
+                ticker="PRL",
+                runner="srbminer",
+                enabled=True,
+                running=True,
+                recorded=True,
+                active=True,
+                pid=515151,
+                started_at=1000.0,
+                uptime_s=5.0,
+            )
+        ],
+    )
+    window.report = report
+    dashboard.update_status(report)
+    window._refresh_session_energy()
+    assert "Pearl energy this session: 0.0123 kWh" in dashboard.gpu_energy_label.text()
+
+    report.coins[0].started_at = 2000.0
+    window._refresh_session_energy()
+    assert "Pearl energy this session: 0.0000 kWh" in dashboard.gpu_energy_label.text()
 
 
 def test_dashboard_gpu_card_shows_error(qapp, windows, tmp_path):

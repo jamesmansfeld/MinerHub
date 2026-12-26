@@ -323,7 +323,7 @@ Required fields for every coin are `id`, `name`, `ticker` and `runner`. Coin IDs
 
 - `state.json` — active coin and recorded running process/container metadata (PID, start ticks, start time, command).
 - `minerhub.lock` — inter-process file lock. On Linux this uses `fcntl.flock`; on Windows it uses `msvcrt.locking`.
-- `energy.json` — cumulative energy per coin in kWh.
+- `energy.json` — per-session energy in kWh keyed by `session_key` (`PID:started_at`); a new session resets the counter and stopping a coin removes its entry.
 - `session_mined.json` — current-session wallet-balance baseline and accumulated mined amount per running coin.
 - `logs/<coin>.log` — miner output read by the Dashboard.
 - `logs/<coin>.console.log` — SRBMiner stdout/stderr capture.
@@ -500,7 +500,7 @@ Address validation (`walletcheck.py`) rejects empty values, `new`, whitespace (s
 
 ### GPU, power and thermal control
 
-GPU statistics are read through `pynvml` from GPU index 0: name, utilisation, VRAM used/total, temperature, fan speeds, power usage and enforced power limit. Power sampling also runs `nvidia-smi -q -d POWER` every four seconds and parses its average power/duration section. Energy is integrated from sampled watts and elapsed time and accumulated per active coin in `energy.json` as kWh.
+GPU statistics are read through `pynvml` from GPU index 0: name, utilisation, VRAM used/total, temperature, fan speeds, power usage and enforced power limit. Power sampling also runs `nvidia-smi -q -d POWER` every four seconds and parses its average power/duration section. Energy is integrated from sampled watts and elapsed time as a **per-session** counter in `energy.json` (kWh): each entry stores the session key (`PID:started_at`) and resets when a miner process/container restarts, is removed when the coin stops, and persists across GUI restarts within the same active session. The Dashboard shows `X energy this session: ... kWh`.
 
 Thermal protection uses a `ThermalThrottle` duty cycle against the active miner PID:
 
@@ -646,7 +646,7 @@ The helper `send_dendra_from_vault` then:
 
 ### Dashboard
 
-Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count, copyable `Miner ID` row when available (Dendra's `dm1...` identity string, selectable and with a Copy button that copies it to the clipboard), live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The Coins detail card also shows the same selectable Miner ID for coins that report it. The page sits inside a transparent vertical `QScrollArea` whose content enforces its minimum layout size, so the Dashboard scrolls smoothly when the window is shorter than the dashboard content on both Windows and Linux. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
+Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count, copyable `Miner ID` row when available (Dendra's `dm1...` identity string, selectable and with a Copy button that copies it to the clipboard), live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, per-session kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The Coins detail card also shows the same selectable Miner ID for coins that report it. The page sits inside a transparent vertical `QScrollArea` whose content enforces its minimum layout size, so the Dashboard scrolls smoothly when the window is shorter than the dashboard content on both Windows and Linux. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
 
 ### Coins
 
@@ -731,7 +731,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 235 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 236 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution and miner ID extraction, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, Windows/Linux dependency bootstrap, scrollable Dashboard behavior, EXE-only/AppImage-only update availability, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 

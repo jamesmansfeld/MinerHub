@@ -145,7 +145,7 @@ class MainWindow(QMainWindow):
         self._thermal_timer.timeout.connect(self._thermal_tick)
         self._thermal_timer.start()
 
-        self.dashboard.update_energy(self.energy_store.totals)
+        self._refresh_session_energy()
         self._power_timer = QTimer(self)
         self._power_timer.setInterval(4000)
         self._power_timer.timeout.connect(self.refresh_power)
@@ -537,6 +537,7 @@ class MainWindow(QMainWindow):
         for page in self.pages:
             page.update_status(report)
         self._refresh_session_mined()
+        self._refresh_session_energy()
 
     def _status_failed(self, message: str) -> None:
         self._status_busy = False
@@ -571,6 +572,21 @@ class MainWindow(QMainWindow):
         self.session_mined.prune(keep)
         self.session_mined_values = values
         self.dashboard.update_session_mined(values)
+
+    def _refresh_session_energy(self) -> None:
+        values: dict[str, float] = {}
+        keep: set[str] = set()
+        if self.report is not None:
+            for status in self.report.coins:
+                if not status.running:
+                    continue
+                keep.add(status.id)
+                session_key = self._session_key(status)
+                if session_key is None:
+                    continue
+                values[status.id] = self.energy_store.sync(status.id, session_key)
+        self.energy_store.prune(keep)
+        self.dashboard.update_energy(values)
 
     def _set_busy(self, busy: bool) -> None:
         for page in self.pages:
@@ -716,8 +732,17 @@ class MainWindow(QMainWindow):
         self.dashboard.update_power(power_w)
         coin_id = self._active_running_coin_id()
         if coin_id is not None and power_w > 0 and elapsed > 0:
-            self.energy_store.add(coin_id, power_w * elapsed / 3_600_000.0)
-            self.dashboard.update_energy(self.energy_store.totals)
+            status = None
+            if self.report is not None:
+                status = next((item for item in self.report.coins if item.id == coin_id), None)
+            session_key = self._session_key(status)
+            if session_key is not None:
+                self.energy_store.add(
+                    coin_id,
+                    power_w * elapsed / 3_600_000.0,
+                    session_key=session_key,
+                )
+                self._refresh_session_energy()
 
     def _power_failed(self, message: str) -> None:
         self._power_busy = False
@@ -812,7 +837,7 @@ class MainWindow(QMainWindow):
         if new_energy_path != self.energy_store.path:
             self.energy_store.flush(force=True)
             self.energy_store = EnergyStore(new_energy_path)
-            self.dashboard.update_energy(self.energy_store.totals)
+            self._refresh_session_energy()
         self.wallet_values = {}
         for page in self.pages:
             page.reload()

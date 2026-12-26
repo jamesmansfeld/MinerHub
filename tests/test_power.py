@@ -95,12 +95,32 @@ def test_energy_store_accumulates_and_persists(tmp_path):
     store.flush(force=True)
     assert path.exists()
     data = json.loads(path.read_text(encoding="utf-8"))
-    assert data["coins"]["pearl"] == pytest.approx(0.003)
-    assert data["coins"]["dendra"] == pytest.approx(0.5)
+    assert data["coins"]["pearl"]["kwh"] == pytest.approx(0.003)
+    assert data["coins"]["dendra"]["kwh"] == pytest.approx(0.5)
 
     reloaded = EnergyStore(path)
     assert reloaded.get("pearl") == pytest.approx(0.003)
     assert reloaded.get("dendra") == pytest.approx(0.5)
+
+
+def test_energy_store_is_per_session(tmp_path):
+    path = tmp_path / "energy.json"
+    store = EnergyStore(path)
+    assert store.sync("pearl", "100:1000.000") == 0.0
+    store.add("pearl", 0.1, session_key="100:1000.000")
+    store.add("pearl", 0.2, session_key="100:1000.000")
+    assert store.get("pearl", "100:1000.000") == pytest.approx(0.3)
+    assert store.get("pearl", "200:2000.000") == 0.0
+    assert store.sync("pearl", "200:2000.000") == 0.0
+    assert store.get("pearl", "200:2000.000") == 0.0
+    store.add("pearl", 0.05, session_key="200:2000.000")
+    assert store.get("pearl", "200:2000.000") == pytest.approx(0.05)
+    store.flush(force=True)
+    reloaded = EnergyStore(path)
+    assert reloaded.get("pearl", "200:2000.000") == pytest.approx(0.05)
+    assert reloaded.get("pearl", "100:1000.000") == 0.0
+    store.prune(set())
+    assert store.get("pearl") == 0.0
 
 
 def test_energy_store_ignores_invalid_file(tmp_path):
