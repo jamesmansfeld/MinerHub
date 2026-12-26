@@ -28,6 +28,9 @@ RELEASES: tuple[ReleaseNotes, ...] = (
             "dendra1... wallet instead of being held on the machine key.",
             "Removed the LIVE label from the application header. The DRY-RUN badge still appears "
             "while dry-run mode is enabled.",
+            "Bundled the same Arimo and DejaVu fonts used on Linux with the Windows build so Windows "
+            "renders the interface, symbols and logs identically instead of showing missing-glyph "
+            "boxes.",
             "Added this one-time update log showing what changed after an update.",
         ),
     ),

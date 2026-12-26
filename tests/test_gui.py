@@ -332,6 +332,21 @@ def test_theme_colors_match_logo():
     assert "QPushButton#PrimaryButton" in stylesheet
 
 
+def test_theme_registers_bundled_fonts(qapp):
+    families = set(qapp.font().families())
+    assert "Arimo" in families
+    assert "DejaVu Sans" in families
+    for filename in (
+        "Arimo-Regular.ttf",
+        "Arimo-Bold.ttf",
+        "DejaVuSans.ttf",
+        "DejaVuSans-Bold.ttf",
+        "DejaVuSansMono.ttf",
+        "DejaVuSansMono-Bold.ttf",
+    ):
+        assert (Path(__file__).resolve().parents[1] / "assets" / "fonts" / filename).is_file()
+
+
 def test_window_header_sidebar_and_pages(qapp, windows, tmp_path):
     window = windows(tmp_path)
     assert window.windowTitle() == "MinerHub"

@@ -126,7 +126,7 @@ The script creates `.venv-win`, installs the project and dev dependencies, and r
 windows\MinerHub.exe
 ```
 
-The onefile spec embeds `windows\minerhub.ico` (generated from `assets\minerhub-icon.png`) as the executable icon and bundles `assets/`, including the runtime PNG/SVG icon and header logo. The onedir `windows\MinerHub.spec` remains available for Linux/AppImage builds and legacy package documentation.
+The onefile spec embeds `windows\minerhub.ico` (generated from `assets\minerhub-icon.png`) as the executable icon and bundles `assets/`, including the runtime PNG/SVG icon, header logo, and the same Arimo/DejaVu fonts used by the Linux build. At startup `apply_theme()` forces Qt's Fusion style, registers the bundled fonts and sets the application font stack to Arimo with DejaVu Sans fallback, and the log views use bundled DejaVu Sans Mono. This keeps Windows layout, typography and the em dash/bullet/star symbols aligned with the Linux version and avoids missing-glyph boxes. The onedir `windows\MinerHub.spec` remains available for Linux/AppImage builds and legacy package documentation.
 
 ### Build an AppImage
 
@@ -678,7 +678,7 @@ minerhub/
   changelog.py          Bundled release notes and one-time update log state
   updater.py            GitHub release checks, download, verification, install
   autostart.py          Linux desktop entry / Windows Run registry
-  theme.py              Colors, stylesheet and application icon
+  theme.py              Colors, Fusion style, bundled fonts and application icon
   gui/
     app.py              QApplication startup
     main_window.py      Main window, timers and background tasks
@@ -703,7 +703,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 214 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 215 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 

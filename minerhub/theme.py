@@ -5,7 +5,15 @@ from pathlib import Path
 from string import Template
 
 from PySide6.QtCore import Qt
-from PySide6.QtGui import QColor, QIcon, QPainter, QPalette, QPixmap
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontDatabase,
+    QIcon,
+    QPainter,
+    QPalette,
+    QPixmap,
+)
 from PySide6.QtSvg import QSvgRenderer
 from PySide6.QtWidgets import QApplication
 
@@ -26,6 +34,15 @@ TEXT = "#F4F7FB"
 TEXT_MUTED = "#9DB2C9"
 DANGER = "#E58A8A"
 DANGER_BORDER = "#8F4A4A"
+UI_FONT_FAMILIES = ("Arimo", "DejaVu Sans")
+BUNDLED_FONT_FILES = (
+    "Arimo-Regular.ttf",
+    "Arimo-Bold.ttf",
+    "DejaVuSans.ttf",
+    "DejaVuSans-Bold.ttf",
+    "DejaVuSansMono.ttf",
+    "DejaVuSansMono-Bold.ttf",
+)
 
 
 def asset_path(name: str) -> Path:
@@ -451,8 +468,22 @@ QFrame#Separator {
     )
 
 
+def install_bundled_fonts() -> None:
+    for filename in BUNDLED_FONT_FILES:
+        path = asset_path(f"fonts/{filename}")
+        if path.is_file():
+            QFontDatabase.addApplicationFont(str(path))
+
+
 def apply_theme(app: QApplication) -> None:
     app.setStyle("Fusion")
+    install_bundled_fonts()
+    font = QFont(app.font())
+    if len(UI_FONT_FAMILIES) > 1:
+        font.setFamilies(list(UI_FONT_FAMILIES))
+    else:
+        font.setFamily(UI_FONT_FAMILIES[0])
+    app.setFont(font)
     palette = QPalette()
     palette.setColor(QPalette.ColorRole.Window, QColor(WINDOW))
     palette.setColor(QPalette.ColorRole.WindowText, QColor(TEXT))
