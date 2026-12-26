@@ -50,7 +50,7 @@ def main(argv: Sequence[str] | None = None) -> int:
         QMessageBox.critical(None, "MinerHub", f"Cannot start MinerHub:\n{exc}")
         return 2
     window.show()
-    state_dir = window.manager.settings.state_dir
+    state_dir = window.manager.settings.resolved_state_dir
     QTimer.singleShot(0, lambda: show_update_log(window, state_dir))
     return app.exec()
 
