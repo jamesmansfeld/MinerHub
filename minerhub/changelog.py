@@ -21,7 +21,7 @@ class ReleaseNotes:
 RELEASES: tuple[ReleaseNotes, ...] = (
     ReleaseNotes(
         version="1.1.1",
-        title="Address hotfix",
+        title="Windows hotfix",
         changes=(
             "All currencies now use the wallet address configured in Wallet settings for payouts. "
             "Dendra starts with --no-auto-stake so mining income goes directly to the configured "

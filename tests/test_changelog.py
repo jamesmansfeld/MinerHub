@@ -9,7 +9,7 @@ def test_fresh_install_shows_current_release_once(tmp_path):
     releases = changelog.pending_releases(tmp_path, "1.1.1")
     assert [release.version for release in releases] == ["1.1.1"]
     text = changelog.format_release_notes(releases)
-    assert "MinerHub 1.1.1 - Address hotfix" in text
+    assert "MinerHub 1.1.1 - Windows hotfix" in text
     assert "wallet address configured" in text
     assert "LIVE label" in text
     changelog.mark_version_seen(tmp_path, "1.1.1")
