@@ -4,14 +4,17 @@ import sys
 
 
 def main() -> int:
-    if "--vault-helper" in sys.argv[1:]:
+    args = list(sys.argv[1:])
+    if "--vault-helper" in args:
         from minerhub.vault_helper import main as vault_helper_main
 
-        return vault_helper_main()
-    if "--dendra-log-follower" in sys.argv[1:]:
+        index = args.index("--vault-helper")
+        return vault_helper_main(args[index + 1 :])
+    if "--dendra-log-follower" in args:
         from minerhub.dendra_logs import main as dendra_logs_main
 
-        return dendra_logs_main(sys.argv[2:])
+        index = args.index("--dendra-log-follower")
+        return dendra_logs_main(args[index + 1 :])
     from minerhub.gui.app import main as gui_main
 
     return gui_main()

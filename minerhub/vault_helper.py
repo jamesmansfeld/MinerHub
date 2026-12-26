@@ -889,9 +889,23 @@ def handle_request(request: dict[str, Any], *, enforce_root: bool = True) -> dic
     raise VaultHelperError("Unknown vault action")
 
 
-def main() -> int:
+def _arg_value(argv: list[str], flag: str) -> str | None:
+    if flag in argv:
+        index = argv.index(flag)
+        if index + 1 < len(argv):
+            return argv[index + 1]
+    return None
+
+
+def main(argv: list[str] | None = None) -> int:
+    args = list(sys.argv[1:] if argv is None else argv)
+    request_file = _arg_value(args, "--request-file")
+    response_file = _arg_value(args, "--response-file")
     try:
-        raw = sys.stdin.read(2 * 1024 * 1024)
+        if request_file:
+            raw = Path(request_file).read_text(encoding="utf-8", errors="replace")[: 2 * 1024 * 1024]
+        else:
+            raw = sys.stdin.read(2 * 1024 * 1024)
         request = json.loads(raw) if raw.strip() else {}
         if not isinstance(request, dict):
             raise VaultHelperError("Request must be a JSON object")
@@ -900,8 +914,23 @@ def main() -> int:
         response = {"ok": False, "error": str(exc)}
     except Exception:
         response = {"ok": False, "error": "Vault helper failed safely; see administrator logs"}
-    sys.stdout.write(json.dumps(response))
-    sys.stdout.flush()
+    payload = json.dumps(response)
+    if response_file:
+        try:
+            destination = Path(response_file)
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(payload, encoding="utf-8")
+            try:
+                os.chmod(destination, 0o600)
+            except OSError:
+                pass
+        except OSError:
+            if sys.stdout is not None:
+                sys.stdout.write(payload)
+                sys.stdout.flush()
+    elif sys.stdout is not None:
+        sys.stdout.write(payload)
+        sys.stdout.flush()
     return 0 if response.get("ok") else 1
 
 

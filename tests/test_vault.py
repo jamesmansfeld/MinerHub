@@ -137,6 +137,66 @@ def test_vault_helper_cli_refuses_non_root():
     assert "Administrator privileges" in response["error"]
 
 
+def test_vault_helper_cli_request_response_files(tmp_path):
+    if hasattr(__import__("os"), "geteuid") and __import__("os").geteuid() == 0:
+        pytest.skip("running as root")
+    request_path = tmp_path / "request.json"
+    response_path = tmp_path / "response.json"
+    request_path.write_text(json.dumps({"action": "status"}), encoding="utf-8")
+    result = subprocess.run(
+        [
+            *_python_with_cryptography(),
+            str(HELPER_SCRIPT),
+            "--request-file",
+            str(request_path),
+            "--response-file",
+            str(response_path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert result.returncode != 0
+    response = json.loads(response_path.read_text(encoding="utf-8"))
+    assert response["ok"] is False
+    assert "Administrator privileges" in response["error"]
+
+
+def test_vault_client_self_helper_uses_request_response_files(tmp_path, monkeypatch):
+    from minerhub import vault as vault_module
+
+    captured = {}
+
+    def fake_runner(command, **kwargs):
+        captured["command"] = command
+        captured["kwargs"] = kwargs
+        request_index = command.index("--request-file") + 1
+        response_index = command.index("--response-file") + 1
+        request = json.loads(Path(command[request_index]).read_text(encoding="utf-8"))
+        captured["request"] = request
+        Path(command[response_index]).write_text(
+            json.dumps({"ok": True, "action": "create", "created_at": 123}),
+            encoding="utf-8",
+        )
+        return SimpleNamespace(returncode=0, stdout="", stderr="")
+
+    client = VaultClient(helper_python=sys.executable, runner=fake_runner, which=lambda name: None)
+    monkeypatch.setattr(client, "elevation_mode", lambda: "admin")
+    monkeypatch.setattr(client, "_uses_self_helper_files", lambda: True)
+    response = client.create("Correct-Horse-Battery-9!", {"version": 1, "tables": {"coins": {}}})
+    assert response["created_at"] == 123
+    assert captured["request"]["action"] == "create"
+    assert captured["request"]["password"] == "Correct-Horse-Battery-9!"
+    command = captured["command"]
+    assert "--request-file" in command and "--response-file" in command
+    assert "Correct-Horse-Battery-9!" not in " ".join(command)
+    assert "input" not in captured["kwargs"]
+    request_path = Path(command[command.index("--request-file") + 1])
+    response_path = Path(command[command.index("--response-file") + 1])
+    assert not request_path.exists()
+    assert not response_path.exists()
+
+
 def test_build_initial_payload_includes_all_configured_coins():
     _settings, coins = load_all(PROJECT / "config")
     payload = build_initial_payload(coins)

@@ -106,31 +106,27 @@ The AppImage does not contain a miner binary. Configure SRBMiner-Multi and/or th
 
 ### Windows
 
-Prebuilt Windows artifacts are distributed as a zipped **onedir** folder. Extract the zip and run:
+Windows releases ship a single standalone executable, not a zip:
 
 ```text
-MinerHub.exe
+windows\MinerHub.exe
 ```
 
-Keep `MinerHubVault.exe` and the `_internal` folder beside `MinerHub.exe`; the vault helper executable is launched in a separate console-less process for privileged Vault/Send operations.
+Run it directly. For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator. Vault operations in the standalone build invoke the same executable with `--vault-helper` and communicate through private temporary request/response files, so no separate helper executable or `_internal` folder is required.
 
-For Vault and Send operations, right-click `MinerHub.exe` and choose **Run as administrator**. A non-elevated process reports that administrator access is unavailable and asks for a restart as Administrator.
-
-To rebuild the Windows package on Windows (PowerShell, from the repository root):
+To rebuild the Windows executable on Windows (PowerShell, from the repository root):
 
 ```powershell
 powershell -ExecutionPolicy Bypass -File .\windows\build.ps1
 ```
 
-The script creates `.venv-win`, installs the project and dev dependencies, and runs PyInstaller with `windows\MinerHub.spec`. Output is:
+The script creates `.venv-win`, installs the project and dev dependencies, and runs PyInstaller with `windows\MinerHubOneFile.spec`. Output is:
 
 ```text
-windows\dist\MinerHub\MinerHub.exe
-windows\dist\MinerHub\MinerHubVault.exe
-windows\dist\MinerHub\_internal\
+windows\MinerHub.exe
 ```
 
-`windows\MinerHub.spec` embeds `windows\minerhub.ico` (generated from `assets\minerhub-icon.png`) as the executable icon and bundles `assets/`, including the runtime PNG/SVG icon and header logo.
+The onefile spec embeds `windows\minerhub.ico` (generated from `assets\minerhub-icon.png`) as the executable icon and bundles `assets/`, including the runtime PNG/SVG icon and header logo. The onedir `windows\MinerHub.spec` remains available for Linux/AppImage builds and legacy package documentation.
 
 ### Build an AppImage
 
@@ -171,12 +167,12 @@ The update flow (`minerhub/updater.py`) is:
 1. Fetch the latest published (non-draft, non-prerelease) GitHub release and compare its semantic tag with `minerhub.__version__` (for example `v1.1.1` is newer than `v1.1.0`). The request sends a MinerHub user agent and asks for the GitHub v3 JSON API.
 2. Choose the matching asset from the release:
    - Linux: an `.AppImage` asset, preferring `x86_64`/`amd64` builds on x86_64 machines (and matching ARM assets on ARM machines).
-   - Windows: a `.zip` asset with `win`/`MinerHub` in the name, preferring `x64`/`win64` builds, with a raw `.exe` asset as fallback for standalone builds.
+   - Windows: the standalone `.exe` asset (or a legacy `.zip` package when provided for older onedir installations).
 3. Download the asset to a temporary file while streaming it and computing SHA-256. When the GitHub API provides an asset `digest` (`sha256:...`), or an asset size, the download is rejected and removed if the digest or size does not match.
 4. Install automatically:
    - **Linux AppImage:** downloads to a temporary file next to the running AppImage, verifies it, marks it executable, and atomically replaces the AppImage with `os.replace`. The new version is used the next time the AppImage starts.
    - **Windows ZIP (onedir):** extracts the archive safely into `%LOCALAPPDATA%\MinerHub\updates\<version>`, locates `MinerHub.exe`, and starts a hidden PowerShell helper that waits for the current MinerHub process to exit. The helper copies the new application folder into place using a temporary `.new` folder and restores the old folder from a `.old` backup if the swap fails. The new version is used the next time `MinerHub.exe` starts.
-   - **Windows standalone EXE (onefile build only):** stages the new executable and replaces the running executable on exit. A raw EXE is rejected for an onedir installation because it would not update the accompanying `_internal` files and `MinerHubVault.exe`.
+   - **Windows standalone EXE:** stages the new executable and replaces the running executable on exit. A raw EXE is rejected for an older onedir installation because it would not update the accompanying `_internal` files and helper executable.
 5. Update the header control:
    - `Checking…` while querying GitHub.
    - `Up to date` briefly when already current.
@@ -191,7 +187,7 @@ Release requirements for automatic updates:
 
 - The release tag must be a newer version than the installed `1.1.0` package version.
 - Assets must be uploaded to a GitHub Release (draft and prerelease releases are ignored).
-- Provide `MinerHub-<version>-windows-x64.zip` for the Windows onedir build and/or `MinerHub-<version>-x86_64.AppImage` for Linux, or a standalone `MinerHub.exe` for a onefile Windows build.
+- Provide a standalone `MinerHub.exe` (single-file Windows build) and/or `MinerHub-<version>-x86_64.AppImage` for Linux. `MinerHub.exe` is now the expected Windows asset; zip archives are only for legacy onedir builds.
 - For best integrity, let GitHub compute the asset SHA-256 digest; the updater verifies it when present.
 
 ## Command-line interface
@@ -524,7 +520,7 @@ Vault files are intentionally outside the user config directory:
 Every create, unlock, update and send operation runs through a separate privileged helper:
 
 - Linux: `VaultClient` launches the helper through `pkexec` if available, otherwise through `sudo`. Sudo authentication uses the password only on stdin; the JSON request containing the vault password is sent on stdin, never in argv. The `pkexec` path uses the system polkit dialog.
-- Windows: the main process must already be elevated (Run as Administrator). The packaged app launches the sibling `MinerHubVault.exe --vault-helper`; source runs use `python -m minerhub --vault-helper`.
+- Windows: the main process must already be elevated (Run as Administrator). The standalone `MinerHub.exe` relaunches itself with `--vault-helper --request-file ... --response-file ...` so the windowed executable does not need console stdin/stdout; legacy onedir builds use the sibling `MinerHubVault.exe`. Source runs use `python -m minerhub --vault-helper`.
 - Linux packaged builds reuse the same executable with `--vault-helper`; source runs execute `minerhub/vault_helper.py`.
 
 The helper reads one JSON request from stdin and writes one JSON response to stdout. Errors are returned as `{"ok": false, "error": "..."}`. Secrets are not passed on the command line and are not logged.
@@ -692,8 +688,10 @@ tests/                  Pytest suite covering config, GUI, vault, send,
                         process control, pools, power, thermal, wallets,
                         automatic updates and Dendra log streaming
 windows/
-  MinerHub.spec         PyInstaller onedir spec (Windows/ Linux)
-  build.ps1             Windows virtualenv + PyInstaller build script
+  MinerHub.exe          Standalone single-file Windows build (committed artifact)
+  MinerHubOneFile.spec  PyInstaller onefile spec used by the Windows build
+  MinerHub.spec         PyInstaller onedir spec (Linux AppImage/legacy)
+  build.ps1             Windows virtualenv + onefile PyInstaller build script
   minerhub.ico          Multi-size icon generated from the logo
 ```
 
@@ -705,9 +703,9 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 212 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 214 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, file-based self-helper protocol, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
-The Windows PyInstaller spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries, and builds both `MinerHub.exe` (windowed GUI) and `MinerHubVault.exe` (console helper). The Linux AppImage uses the same spec output in an AppDir with an `AppRun` wrapper and desktop entry.
+The Windows PyInstaller onefile spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries into a single `MinerHub.exe` (windowed GUI; helper operations use the executable's file-based `--vault-helper` mode). The Linux AppImage uses the onedir `MinerHub.spec` output in an AppDir with an `AppRun` wrapper and desktop entry.
 
 ## Known limitations
 
@@ -719,7 +717,7 @@ The Windows PyInstaller spec bundles `assets/`, `LICENSE`, PySide6, cryptography
 - Xelis and Zano public balance lookup is intentionally unavailable; Dendra has no configured AUD price source.
 - The vault has no password recovery, password-change UI, export/import or multi-user vault support. A single vault path is used per machine.
 - Automatic update installation only runs in packaged builds (the Linux AppImage and frozen Windows builds). Source checkouts can check for updates and open the release page but do not replace their own source files. The AppImage must be writable by the current user; the Windows application folder (or its parent for ZIP updates) must be writable, and Windows updates require Windows PowerShell and may inherit the current elevation level.
-- A Windows release containing only a standalone `.exe` cannot update an existing onedir installation; publish the `MinerHub-*-windows-x64.zip` package for those builds. Releases with no compatible asset are reported as available without installing anything.
+- Windows releases now use a standalone `MinerHub.exe`; an older onedir installation (for example v1.1.0) cannot apply that EXE automatically and needs the release ZIP once, after that future EXE assets update normally. Releases with no compatible asset are reported as available without installing anything.
 - The update check uses the unauthenticated GitHub API (60 requests per hour per IP); the app checks once at startup and every six hours. Automatic installation is skipped if the release has no matching EXE/ZIP/AppImage asset or the download/checksum fails.
 - The Linux AppImage artifact built for this release targets glibc 2.39 (Ubuntu 24.04). Rebuild in an older base environment for older distributions.
 - Pool yields and prices are best-effort estimates from public APIs and can be unavailable or inaccurate; MinerHub never guarantees mining profitability.

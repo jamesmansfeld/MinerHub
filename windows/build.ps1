@@ -51,12 +51,12 @@ if (-not $SkipInstall) {
     }
 }
 
-$Dist = Join-Path $Root "windows\dist"
+$Dist = Join-Path $Root "windows"
 $Work = Join-Path $Root "windows\build"
 
-& $Python -m PyInstaller --noconfirm --clean --distpath $Dist --workpath $Work (Join-Path $PSScriptRoot "MinerHub.spec")
+& $Python -m PyInstaller --noconfirm --clean --distpath $Dist --workpath $Work (Join-Path $PSScriptRoot "MinerHubOneFile.spec")
 if ($LASTEXITCODE -ne 0) {
     throw "PyInstaller build failed."
 }
 
-Write-Host "Built $Dist\MinerHub\MinerHub.exe"
+Write-Host "Built $Dist\MinerHub.exe"

@@ -5,6 +5,7 @@ import os
 import shutil
 import subprocess
 import sys
+import tempfile
 from pathlib import Path
 from typing import Any, Callable
 
@@ -101,6 +102,21 @@ class VaultClient:
             return [sys.executable, "-m", "minerhub", "--vault-helper"]
         return [self.helper_python, str(self.helper_script)]
 
+    def _uses_self_helper_files(self) -> bool:
+        if os.name != "nt" or not getattr(sys, "frozen", False):
+            return False
+        helper = Path(sys.executable).resolve().with_name("MinerHubVault.exe")
+        return not helper.is_file()
+
+    @staticmethod
+    def _parse_stdout(completed: Any) -> dict[str, Any]:
+        stdout = (getattr(completed, "stdout", "") or "").strip()
+        try:
+            parsed = json.loads(stdout) if stdout else {}
+        except json.JSONDecodeError:
+            parsed = {}
+        return parsed if isinstance(parsed, dict) else {}
+
     def _invoke(self, request: dict[str, Any], admin_password: str | None = None) -> dict[str, Any]:
         mode = self.elevation_mode()
         payload = json.dumps(request)
@@ -108,53 +124,86 @@ class VaultClient:
             raise VaultError(
                 "Administrator privileges are required. Restart MinerHub with 'Run as administrator'."
             )
-        if mode == "admin":
-            completed = self.runner(
-                self._helper_command(),
-                input=payload,
-                text=True,
-                capture_output=True,
-                timeout=180,
-            )
-        elif mode == "pkexec":
-            pkexec = self._which("pkexec") or "pkexec"
-            command = [pkexec, *self._helper_command()]
-            completed = self.runner(
-                command,
-                input=payload,
-                text=True,
-                capture_output=True,
-                timeout=180,
-            )
-        elif mode == "sudo":
-            if not admin_password:
-                raise VaultError("Administrator password is required for sudo access.")
-            sudo = self._which("sudo") or "sudo"
-            auth = self.runner(
-                [sudo, "-S", "-p", "", "-v"],
-                input=admin_password + "\n",
-                text=True,
-                capture_output=True,
-                timeout=60,
-            )
-            if getattr(auth, "returncode", 1) != 0:
-                raise VaultError("Administrator authentication failed.")
-            completed = self.runner(
-                [sudo, "-n", "-p", "", *self._helper_command()],
-                input=payload,
-                text=True,
-                capture_output=True,
-                timeout=180,
-            )
-        else:
-            raise VaultError(
-                "Neither pkexec nor sudo is available; administrator access to the vault is required."
-            )
-        stdout = (getattr(completed, "stdout", "") or "").strip()
+        temp_dir: Path | None = None
         try:
-            response = json.loads(stdout) if stdout else {}
-        except json.JSONDecodeError:
-            response = {}
+            if mode == "admin":
+                if self._uses_self_helper_files():
+                    temp_dir = Path(tempfile.mkdtemp(prefix="minerhub-vault-"))
+                    request_path = temp_dir / "request.json"
+                    response_path = temp_dir / "response.json"
+                    request_path.write_text(payload, encoding="utf-8")
+                    try:
+                        os.chmod(request_path, 0o600)
+                    except OSError:
+                        pass
+                    completed = self.runner(
+                        [
+                            *self._helper_command(),
+                            "--request-file",
+                            str(request_path),
+                            "--response-file",
+                            str(response_path),
+                        ],
+                        text=True,
+                        capture_output=True,
+                        timeout=180,
+                    )
+                    if response_path.is_file():
+                        try:
+                            parsed = json.loads(response_path.read_text(encoding="utf-8"))
+                            response = parsed if isinstance(parsed, dict) else {}
+                        except (OSError, json.JSONDecodeError):
+                            response = {}
+                    else:
+                        response = {}
+                else:
+                    completed = self.runner(
+                        self._helper_command(),
+                        input=payload,
+                        text=True,
+                        capture_output=True,
+                        timeout=180,
+                    )
+                    response = self._parse_stdout(completed)
+            elif mode == "pkexec":
+                pkexec = self._which("pkexec") or "pkexec"
+                command = [pkexec, *self._helper_command()]
+                completed = self.runner(
+                    command,
+                    input=payload,
+                    text=True,
+                    capture_output=True,
+                    timeout=180,
+                )
+                response = self._parse_stdout(completed)
+            elif mode == "sudo":
+                if not admin_password:
+                    raise VaultError("Administrator password is required for sudo access.")
+                sudo = self._which("sudo") or "sudo"
+                auth = self.runner(
+                    [sudo, "-S", "-p", "", "-v"],
+                    input=admin_password + "\n",
+                    text=True,
+                    capture_output=True,
+                    timeout=60,
+                )
+                if getattr(auth, "returncode", 1) != 0:
+                    raise VaultError("Administrator authentication failed.")
+                completed = self.runner(
+                    [sudo, "-n", "-p", "", *self._helper_command()],
+                    input=payload,
+                    text=True,
+                    capture_output=True,
+                    timeout=180,
+                )
+                response = self._parse_stdout(completed)
+            else:
+                raise VaultError(
+                    "Neither pkexec nor sudo is available; administrator access to the vault is required."
+                )
+        finally:
+            if temp_dir is not None:
+                shutil.rmtree(temp_dir, ignore_errors=True)
         if getattr(completed, "returncode", 1) != 0 or not response.get("ok"):
             error = response.get("error")
             if not error:
