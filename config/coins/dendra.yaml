@@ -1,0 +1,11 @@
+id: dendra
+name: Dendra
+ticker: DNDR
+runner: dendra
+enabled: true
+wallet: ""
+network: mainnet
+model: text-8gb
+judge: 'off'
+project: dendra-miner-mainnet
+install_script: deploy/mainnet-miner/install.sh

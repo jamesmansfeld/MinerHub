@@ -1,0 +1,10 @@
+id: ravencoin
+name: Ravencoin
+ticker: RVN
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: kawpow
+pool: ravencoin.herominers.com:1140
+pool_id: herominers
+auto_pool: true

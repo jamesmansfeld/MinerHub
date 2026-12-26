@@ -1,0 +1,10 @@
+id: quai
+name: Quai
+ticker: QUAI
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: kawpow
+pool: quai.herominers.com:1185
+pool_id: herominers
+auto_pool: true

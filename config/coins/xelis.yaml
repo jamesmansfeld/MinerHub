@@ -1,0 +1,10 @@
+id: xelis
+name: Xelis
+ticker: XEL
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: xelishashv3
+pool: xelis.herominers.com:1225
+pool_id: herominers
+auto_pool: true

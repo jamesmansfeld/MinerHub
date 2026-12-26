@@ -1,0 +1,10 @@
+id: ethereum-classic
+name: Ethereum Classic
+ticker: ETC
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: etchash
+pool: etc.herominers.com:1150
+pool_id: herominers
+auto_pool: true

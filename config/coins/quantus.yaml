@@ -1,0 +1,10 @@
+id: quantus
+name: Quantus
+ticker: QTC
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: quantus
+pool: quantus.herominers.com:1155
+pool_id: herominers
+auto_pool: true

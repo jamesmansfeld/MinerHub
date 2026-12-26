@@ -1,0 +1,10 @@
+id: ergo
+name: Ergo
+ticker: ERG
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: autolykos2
+pool: ergo.herominers.com:1180
+pool_id: herominers
+auto_pool: true

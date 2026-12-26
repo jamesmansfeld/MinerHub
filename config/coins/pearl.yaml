@@ -1,0 +1,10 @@
+id: pearl
+name: Pearl
+ticker: PRL
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: pearlhash
+pool: pearl.herominers.com:1200
+pool_id: herominers
+auto_pool: true

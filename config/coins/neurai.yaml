@@ -1,0 +1,10 @@
+id: neurai
+name: Neurai
+ticker: XNA
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: kawpow
+pool: xna.2miners.com:6060
+pool_id: 2miners
+auto_pool: true

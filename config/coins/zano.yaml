@@ -1,0 +1,10 @@
+id: zano
+name: Zano
+ticker: ZANO
+runner: srbminer
+enabled: true
+wallet: ""
+algorithm: progpow_zano
+pool: zano.herominers.com:1110
+pool_id: herominers
+auto_pool: true

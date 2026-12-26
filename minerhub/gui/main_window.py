@@ -1,0 +1,581 @@
+from __future__ import annotations
+
+import time
+import uuid
+from pathlib import Path
+from typing import Any, Callable
+
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import (
+    QButtonGroup,
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QPushButton,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import __version__
+from ..config import ConfigError
+from .. import pools
+from ..gpu import GpuStats, read_gpu_stats
+from ..manager import ActionResult, ManagerError, MiningManager, StatusReport
+from ..power import EnergyStore, sample_nvidia_smi_power
+from ..thermal import ThermalThrottle, pause_process_group, resume_process_group
+from ..theme import app_icon, svg_pixmap
+from ..vault import VaultClient
+from ..wallet import WalletService, WalletValue
+from .common import BackgroundTask, Badge, label
+from .pages.coins import CoinsPage
+from .pages.dashboard import DashboardPage
+from .pages.pools import PoolsPage
+from .pages.portfolio import PortfolioPage
+from .pages.send import SendPage
+from .pages.settings import SettingsPage
+from .pages.vault import VaultPage
+from .pages.wallets import WalletSettingsPage
+
+
+class MainWindow(QMainWindow):
+    wallet_refresh_interval_s = 20.0
+
+    def __init__(
+        self,
+        config_dir: Path,
+        wallet_service: WalletService | None = None,
+        gpu_reader: Callable[[], GpuStats] | None = None,
+        pause_process: Callable[[int], None] | None = None,
+        resume_process: Callable[[int], None] | None = None,
+        power_sampler: Callable[[], tuple[float, float]] | None = None,
+        pool_evaluator: Callable[[dict], dict] | None = None,
+        vault_client: VaultClient | None = None,
+    ) -> None:
+        super().__init__()
+        self.config_dir = Path(config_dir).expanduser()
+        self.manager = MiningManager.from_config_dir(self.config_dir)
+        self.vault_client = vault_client or VaultClient()
+        self.wallet_service = wallet_service or WalletService()
+        self.gpu_reader = gpu_reader or read_gpu_stats
+        self.power_sampler = power_sampler or sample_nvidia_smi_power
+        self.pool_evaluator = pool_evaluator or pools.evaluate_pools
+        self.pool_evaluations: dict[str, pools.PoolEvaluation] = {}
+        self._pools_busy = False
+        self.energy_store = EnergyStore(self.manager.settings.resolved_state_dir / "energy.json")
+        self.thermal = ThermalThrottle(
+            pause_fn=pause_process or pause_process_group,
+            resume_fn=resume_process or resume_process_group,
+        )
+        self.report: StatusReport | None = None
+        self.wallet_values: dict[str, WalletValue] = {}
+        self.gpu_stats: GpuStats | None = None
+        self.gpu_power_w: float | None = None
+        self._power_busy = False
+        self._last_power_ts = 0.0
+        self._action_busy = False
+        self._status_busy = False
+        self._wallet_busy = False
+        self._wallet_refresh_pending = False
+        self._wallet_last_attempt = 0.0
+        self._gpu_busy = False
+        self._tasks: set[BackgroundTask] = set()
+        self._callbacks: dict[str, tuple[Callable[[Any], None], Callable[[str], None]]] = {}
+
+        self.setWindowTitle("MinerHub")
+        self.resize(1180, 760)
+        self.setMinimumSize(960, 640)
+        self.setWindowIcon(app_icon())
+        self._build_ui()
+        for page in self.pages:
+            page.reload()
+        self._apply_mode(self.manager.settings.dry_run)
+        self.set_page(0)
+
+        self._status_timer = QTimer(self)
+        self._status_timer.setInterval(1000)
+        self._status_timer.timeout.connect(self.refresh_status)
+        self._status_timer.start()
+        self.refresh_status()
+
+        self._wallet_timer = QTimer(self)
+        self._wallet_timer.setInterval(int(self.wallet_refresh_interval_s * 1000))
+        self._wallet_timer.timeout.connect(self.refresh_wallets)
+        self._wallet_timer.start()
+        self.refresh_wallets(force=True)
+
+        self._gpu_timer = QTimer(self)
+        self._gpu_timer.setInterval(1000)
+        self._gpu_timer.timeout.connect(self.refresh_gpu)
+        self._gpu_timer.start()
+        self.refresh_gpu()
+
+        self._thermal_timer = QTimer(self)
+        self._thermal_timer.setInterval(100)
+        self._thermal_timer.timeout.connect(self._thermal_tick)
+        self._thermal_timer.start()
+
+        self.dashboard.update_energy(self.energy_store.totals)
+        self._power_timer = QTimer(self)
+        self._power_timer.setInterval(4000)
+        self._power_timer.timeout.connect(self.refresh_power)
+        self._power_timer.start()
+        self.refresh_power()
+
+        self._pools_timer = QTimer(self)
+        self._pools_timer.setInterval(60000)
+        self._pools_timer.timeout.connect(self.refresh_pools)
+        self._pools_timer.start()
+        self.refresh_pools()
+
+    def _build_ui(self) -> None:
+        central = QWidget()
+        central.setObjectName("Central")
+        root = QVBoxLayout(central)
+        root.setContentsMargins(0, 0, 0, 0)
+        root.setSpacing(0)
+
+        header = QFrame()
+        header.setObjectName("Header")
+        header.setFixedHeight(72)
+        header_layout = QHBoxLayout(header)
+        header_layout.setContentsMargins(20, 8, 20, 8)
+        header_layout.setSpacing(12)
+        logo = QLabel()
+        logo.setObjectName("Logo")
+        logo.setPixmap(svg_pixmap("minerhub-header.svg", 52))
+        logo.setAccessibleName("MinerHub logo")
+        header_layout.addWidget(logo)
+        header_layout.addStretch(1)
+        self.mode_badge = Badge("DRY-RUN", "dry")
+        header_layout.addWidget(self.mode_badge)
+        header_layout.addWidget(label(f"v{__version__}", "VersionTag"))
+        root.addWidget(header)
+
+        body = QWidget()
+        body_layout = QHBoxLayout(body)
+        body_layout.setContentsMargins(0, 0, 0, 0)
+        body_layout.setSpacing(0)
+
+        sidebar = QFrame()
+        sidebar.setObjectName("Sidebar")
+        sidebar.setFixedWidth(205)
+        side_layout = QVBoxLayout(sidebar)
+        side_layout.setContentsMargins(0, 18, 0, 14)
+        side_layout.setSpacing(4)
+
+        self._nav_group = QButtonGroup(self)
+        self._nav_group.setExclusive(True)
+        self.nav_buttons: dict[str, QPushButton] = {}
+        nav_items = [
+            ("dashboard", "Dashboard"),
+            ("coins", "Coins"),
+            ("pools", "Pools"),
+            ("portfolio", "Portfolio"),
+            ("send", "Send"),
+            ("vault", "Vault"),
+            ("wallets", "Wallet settings"),
+            ("settings", "Settings"),
+        ]
+        for index, (key, text) in enumerate(nav_items):
+            button = QPushButton(text)
+            button.setObjectName("NavButton")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setMinimumHeight(46)
+            button.clicked.connect(lambda checked=False, i=index: self.set_page(i))
+            self._nav_group.addButton(button, index)
+            self.nav_buttons[key] = button
+            side_layout.addWidget(button)
+        side_layout.addStretch(1)
+        footer = label("One coin on the GPU\nat a time.", "MutedText")
+        footer.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        footer.setContentsMargins(12, 0, 12, 6)
+        side_layout.addWidget(footer)
+        version = label(f"MinerHub v{__version__}", "VersionTag")
+        version.setAlignment(Qt.AlignmentFlag.AlignHCenter)
+        version.setContentsMargins(12, 0, 12, 0)
+        side_layout.addWidget(version)
+        body_layout.addWidget(sidebar)
+
+        self.stack = QStackedWidget()
+        self.dashboard = DashboardPage(self)
+        self.coins = CoinsPage(self)
+        self.pools_page = PoolsPage(self)
+        self.portfolio = PortfolioPage(self)
+        self.wallet = self.portfolio
+        self.send_page = SendPage(self)
+        self.vault_page = VaultPage(self)
+        self.wallets = WalletSettingsPage(self)
+        self.settings = SettingsPage(self)
+        self.pages = [
+            self.dashboard,
+            self.coins,
+            self.pools_page,
+            self.portfolio,
+            self.send_page,
+            self.vault_page,
+            self.wallets,
+            self.settings,
+        ]
+        self.pages_by_key = {
+            "dashboard": self.dashboard,
+            "coins": self.coins,
+            "pools": self.pools_page,
+            "portfolio": self.portfolio,
+            "send": self.send_page,
+            "vault": self.vault_page,
+            "wallets": self.wallets,
+            "settings": self.settings,
+        }
+        for page in self.pages:
+            self.stack.addWidget(page)
+        body_layout.addWidget(self.stack, 1)
+        root.addWidget(body, 1)
+        self.setCentralWidget(central)
+
+    def set_page(self, index: int) -> None:
+        self.stack.setCurrentIndex(index)
+        button = self._nav_group.button(index)
+        if button is not None:
+            button.setChecked(True)
+
+    def open_wallets_page(self) -> None:
+        self.set_page(self.pages.index(self.wallets))
+
+    def run_background(
+        self,
+        fn: Callable[[], Any],
+        on_success: Callable[[Any], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        self._start_task(fn, on_success, on_error)
+
+    def _apply_mode(self, dry_run: bool) -> None:
+        if dry_run:
+            self.mode_badge.set_state("dry", "DRY-RUN")
+            self.mode_badge.setToolTip("Dry-run: commands are shown without changing miners.")
+        else:
+            self.mode_badge.set_state("live", "LIVE")
+            self.mode_badge.setToolTip("Live mode: actions start and stop real miners.")
+
+    def _start_task(
+        self,
+        fn: Callable[[], Any],
+        on_success: Callable[[Any], None],
+        on_error: Callable[[str], None],
+    ) -> None:
+        token = uuid.uuid4().hex
+        self._callbacks[token] = (on_success, on_error)
+        task = BackgroundTask(token, fn, self)
+        self._tasks.add(task)
+        task.succeeded.connect(self._task_succeeded)
+        task.failed.connect(self._task_failed)
+        task.finished.connect(self._task_finished)
+        task.start()
+
+    def _task_succeeded(self, token: str, result: Any) -> None:
+        callback = self._callbacks.pop(token, None)
+        if callback is not None:
+            callback[0](result)
+
+    def _task_failed(self, token: str, message: str) -> None:
+        callback = self._callbacks.pop(token, None)
+        if callback is not None:
+            callback[1](message)
+
+    def _task_finished(self) -> None:
+        sender = self.sender()
+        if isinstance(sender, BackgroundTask):
+            self._tasks.discard(sender)
+            sender.deleteLater()
+
+    def refresh_status(self) -> None:
+        if self._status_busy or self._action_busy:
+            return
+        self._status_busy = True
+        manager = self.manager
+        self._start_task(manager.status, self._status_ready, self._status_failed)
+
+    def _status_ready(self, report: StatusReport) -> None:
+        self._status_busy = False
+        self.report = report
+        self._apply_mode(report.dry_run)
+        for page in self.pages:
+            page.update_status(report)
+
+    def _status_failed(self, message: str) -> None:
+        self._status_busy = False
+        self.dashboard.show_status_error(f"Status error: {message}")
+
+    def _set_busy(self, busy: bool) -> None:
+        for page in self.pages:
+            page.set_busy(busy)
+
+    def refresh_wallets(self, force: bool = False) -> None:
+        if self._wallet_busy:
+            if force:
+                self._wallet_refresh_pending = True
+            return
+        now = time.monotonic()
+        if not force and (now - self._wallet_last_attempt) < self.wallet_refresh_interval_s:
+            return
+        self._wallet_busy = True
+        self._wallet_refresh_pending = False
+        self._wallet_last_attempt = now
+        coins = dict(self.manager.coins)
+        service = self.wallet_service
+        self._start_task(lambda: service.fetch_all(coins), self._wallets_ready, self._wallets_failed)
+
+    def _wallets_ready(self, values: dict[str, WalletValue]) -> None:
+        self._wallet_busy = False
+        self.wallet_values = values
+        self._notify_wallets()
+        if self._wallet_refresh_pending:
+            self._wallet_refresh_pending = False
+            self.refresh_wallets(force=True)
+
+    def _wallets_failed(self, message: str) -> None:
+        self._wallet_busy = False
+        values: dict[str, WalletValue] = {}
+        for coin_id, coin in self.manager.coins.items():
+            values[coin_id] = WalletValue(
+                coin_id=coin_id,
+                address=coin.wallet,
+                balance_error=f"Balance lookup failed: {message}",
+                updated_at=time.time(),
+            )
+        self.wallet_values = values
+        self._notify_wallets()
+        if self._wallet_refresh_pending:
+            self._wallet_refresh_pending = False
+            self.refresh_wallets(force=True)
+
+    def _notify_wallets(self) -> None:
+        for page in self.pages:
+            update = getattr(page, "update_wallets", None)
+            if update is not None:
+                update(self.wallet_values)
+
+    def refresh_pools(self, force: bool = False) -> None:
+        if self._pools_busy:
+            return
+        self._pools_busy = True
+        coins = dict(self.manager.coins)
+        evaluator = self.pool_evaluator
+        self._start_task(lambda: evaluator(coins), self._pools_ready, self._pools_failed)
+
+    def _pools_ready(self, evaluations: dict[str, pools.PoolEvaluation]) -> None:
+        self._pools_busy = False
+        self.pool_evaluations = evaluations
+        self._notify_pools()
+
+    def _pools_failed(self, message: str) -> None:
+        self._pools_busy = False
+
+    def _notify_pools(self) -> None:
+        for page in self.pages:
+            update = getattr(page, "update_pools", None)
+            if update is not None:
+                update(self.pool_evaluations)
+
+    def refresh_gpu(self) -> None:
+        if self._gpu_busy:
+            return
+        self._gpu_busy = True
+        reader = self.gpu_reader
+        self._start_task(reader, self._gpu_ready, self._gpu_failed)
+
+    def _gpu_ready(self, stats: GpuStats) -> None:
+        self._gpu_busy = False
+        self.gpu_stats = stats
+        self.dashboard.update_gpu(stats)
+        throttled = self.thermal.update(stats.temperature_c, self._active_process_pid())
+        self.dashboard.set_thermal_throttled(throttled)
+
+    def _gpu_failed(self, message: str) -> None:
+        self._gpu_busy = False
+        self.gpu_stats = None
+        self.thermal.release()
+        self.dashboard.set_thermal_throttled(False)
+        self.dashboard.update_gpu_error(f"GPU stats unavailable: {message}")
+
+    def _active_process_pid(self) -> int | None:
+        if self.report is None:
+            return None
+        running = [coin for coin in self.report.coins if coin.running and coin.pid]
+        if not running:
+            return None
+        active = next(
+            (coin for coin in running if coin.id == self.report.active_coin),
+            running[0],
+        )
+        return int(active.pid)
+
+    def _thermal_tick(self) -> None:
+        self.thermal.tick()
+
+    def refresh_power(self) -> None:
+        if self._power_busy:
+            return
+        self._power_busy = True
+        sampler = self.power_sampler
+        self._start_task(sampler, self._power_ready, self._power_failed)
+
+    def _active_running_coin_id(self) -> str | None:
+        if self.report is None:
+            return None
+        running = [coin for coin in self.report.coins if coin.running]
+        if not running:
+            return None
+        active = next(
+            (coin for coin in running if coin.id == self.report.active_coin),
+            running[0],
+        )
+        return active.id
+
+    def _power_ready(self, sample) -> None:
+        self._power_busy = False
+        try:
+            power_w, duration_s = sample
+            power_w = float(power_w)
+            duration_s = float(duration_s)
+        except (TypeError, ValueError):
+            return
+        now = time.monotonic()
+        elapsed = now - self._last_power_ts if self._last_power_ts else duration_s
+        self._last_power_ts = now
+        elapsed = max(0.0, min(elapsed, 60.0))
+        self.gpu_power_w = power_w
+        self.dashboard.update_power(power_w)
+        coin_id = self._active_running_coin_id()
+        if coin_id is not None and power_w > 0 and elapsed > 0:
+            self.energy_store.add(coin_id, power_w * elapsed / 3_600_000.0)
+            self.dashboard.update_energy(self.energy_store.totals)
+
+    def _power_failed(self, message: str) -> None:
+        self._power_busy = False
+        if self.gpu_power_w is None:
+            self.dashboard.update_power(None)
+
+    def run_action(
+        self,
+        action: str,
+        coin_id: str,
+        callback: Callable[[ActionResult], None],
+    ) -> None:
+        if self._action_busy:
+            return
+        if action in ("stop", "switch"):
+            self.thermal.release()
+            self.dashboard.set_thermal_throttled(False)
+        self._action_busy = True
+        self._set_busy(True)
+        manager = self.manager
+        config_dir = self.config_dir
+        evaluator = self.pool_evaluator
+        cached_evaluation = self.pool_evaluations.get(coin_id)
+
+        def work():
+            new_manager: MiningManager | None = None
+            evaluation: pools.PoolEvaluation | None = None
+            coin = manager.coins.get(coin_id)
+            if action in ("start", "switch") and coin is not None and pools.coin_pools(coin):
+                if (
+                    cached_evaluation is not None
+                    and (time.time() - cached_evaluation.updated_at) < 120
+                ):
+                    evaluation = cached_evaluation
+                else:
+                    try:
+                        evaluation = evaluator(dict(manager.coins)).get(coin_id)
+                    except Exception:
+                        evaluation = None
+                if evaluation is not None and evaluation.auto and evaluation.recommended_id:
+                    try:
+                        report = manager.status()
+                        target_running = any(
+                            item.id == coin_id and item.running for item in report.coins
+                        )
+                    except Exception:
+                        target_running = False
+                    if not target_running:
+                        try:
+                            updated = pools.auto_apply_pool(config_dir, coin, evaluation)
+                            if updated is not None:
+                                new_manager = MiningManager.from_config_dir(
+                                    config_dir, manager.executor
+                                )
+                        except (ConfigError, ManagerError):
+                            new_manager = None
+            target = new_manager or manager
+            result = getattr(target, action)(coin_id)
+            return result, new_manager, evaluation
+
+        def success(payload) -> None:
+            result, new_manager, evaluation = payload
+            self._action_busy = False
+            self._set_busy(False)
+            if evaluation is not None:
+                self.pool_evaluations[coin_id] = evaluation
+            if new_manager is not None:
+                self._adopt_manager(new_manager, select_coin=coin_id)
+            self._notify_pools()
+            self.energy_store.flush(force=True)
+            callback(result)
+            self.refresh_status()
+
+        def failure(message: str) -> None:
+            self._action_busy = False
+            self._set_busy(False)
+            result = ActionResult(
+                False,
+                action,
+                coin_id,
+                manager.settings.dry_run,
+                [f"Error: {message}"],
+            )
+            callback(result)
+            self.refresh_status()
+
+        self._start_task(work, success, failure)
+
+    def _adopt_manager(self, manager: MiningManager, select_coin: str | None = None) -> None:
+        self.manager = manager
+        new_energy_path = manager.settings.resolved_state_dir / "energy.json"
+        if new_energy_path != self.energy_store.path:
+            self.energy_store.flush(force=True)
+            self.energy_store = EnergyStore(new_energy_path)
+            self.dashboard.update_energy(self.energy_store.totals)
+        self.wallet_values = {}
+        for page in self.pages:
+            page.reload()
+            update = getattr(page, "update_wallets", None)
+            if update is not None:
+                update({})
+        if select_coin:
+            self.coins.select_coin(select_coin)
+            pool_index = self.pools_page.coin_combo.findData(select_coin)
+            if pool_index >= 0:
+                self.pools_page.coin_combo.setCurrentIndex(pool_index)
+        self._apply_mode(manager.settings.dry_run)
+        self.refresh_status()
+
+    def reload_config(self, select_coin: str | None = None) -> str | None:
+        try:
+            manager = MiningManager.from_config_dir(self.config_dir)
+        except (ConfigError, ManagerError) as exc:
+            return str(exc)
+        self._adopt_manager(manager, select_coin=select_coin)
+        self._notify_pools()
+        self.refresh_wallets(force=True)
+        self.refresh_pools(force=True)
+        return None
+
+    def closeEvent(self, event) -> None:
+        self._power_timer.stop()
+        self._pools_timer.stop()
+        self.energy_store.flush(force=True)
+        self.thermal.release()
+        super().closeEvent(event)

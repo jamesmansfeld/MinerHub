@@ -1,0 +1,9 @@
+dry_run: true
+worker_name: rig
+temp_limit_c: 80
+autostart: false
+stop_timeout_s: 15
+miner_paths:
+  srbminer: ~/miners/SRBMiner-MULTI
+  dendra_kit: ~/dendra-network
+  oystercli: ~/.local/bin/oystercli

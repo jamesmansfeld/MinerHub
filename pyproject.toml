@@ -1,0 +1,40 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "minerhub"
+version = "1.0.0"
+description = "Standalone desktop app to manage GPU mining"
+license = "GPL-3.0-or-later"
+license-files = ["LICENSE"]
+requires-python = ">=3.11"
+dependencies = [
+    "PySide6>=6.8,<6.10; python_version < '3.14'",
+    "PySide6>=6.10; python_version >= '3.14'",
+    "PyYAML",
+    "nvidia-ml-py",
+    "psutil",
+    "pyqtgraph",
+    "cryptography",
+    "eth-account",
+    "eth-keys",
+    "eth-utils",
+    "rlp",
+]
+
+[project.optional-dependencies]
+dev = [
+    "pytest",
+    "pyinstaller",
+]
+
+[project.scripts]
+minerhub = "minerhub.cli:main"
+minerhub-gui = "minerhub.gui.app:main"
+
+[tool.setuptools.packages.find]
+include = ["minerhub*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
