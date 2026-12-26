@@ -35,7 +35,7 @@ MinerHub runs only official external miners and wallet tools. It does not contai
 
 ## Features
 
-- **Dashboard** with active coin, start/stop controls, PID, uptime, live miner log, wallet balance/worth, GPU utilisation, VRAM, temperature, fan speed, power, cumulative energy and thermal-throttle status.
+- **Dashboard** with active coin, start/stop controls, PID, uptime, live miner log (including Dendra connection and usage streams), wallet balance/worth, GPU utilisation, VRAM, temperature, fan speed, power, cumulative energy and thermal-throttle status.
 - **Coins** page to add, edit, enable/disable and operate configured coins.
 - **Pools** page for choosing mining pools and estimating net returns.
 - **Portfolio** page showing public addresses, on-chain balances, AUD prices and total portfolio value.
@@ -392,10 +392,29 @@ docker compose -p <project> ps --status running --quiet
 Stopping runs `docker compose -p <project> stop` and then confirms the container is no longer running. The status display probes:
 
 ```text
-docker compose -p <project> exec miner dendra-miner status --json
+docker compose -p <project> exec -T miner dendra-miner status --json
 ```
 
 If the installer reports that it needs `sudo` and passwords/terminals, MinerHub reports that the first-time Dendra setup must be run manually; it does not capture or handle a sudo password.
+
+#### Dendra live logs, connections and usage
+
+When Dendra starts, MinerHub also launches a detached log follower (`minerhub/dendra_logs.py`; in frozen builds this is the application executable invoked with `--dendra-log-follower`). It writes a live, readable stream to `<state_dir>/logs/dendra.log` while Docker Compose is running. If a running Dendra kit is detected from an older state file that has no follower PID, the next status refresh attaches a follower automatically and saves its PID in `state.json`.
+
+The follower runs `docker compose -p <project> logs --follow --tail 0 --no-color --timestamps` in the kit's compose directory and filters the combined service stream so connection and usage events stay visible without the high-volume consensus block spam:
+
+- **miner** — every line from the `miner` service is kept (relay polling and errors, availability proofs, capacity reports, registration, job delivery, model declarations, hardware reports).
+- **node** — lines from modules `p2p`, `pex`, `addrbook`, `rpc`, `blocksync` and `statesync` are kept, plus connection-related messages (peers, dial/listen, inbound/outbound, external addresses). Routine consensus, state, tx-index and baseapp block lines are dropped.
+- **ollama** — HTTP request lines (`[GIN]`, including `/api/generate`, `/api/embeddings`, `/api/ps` and status/duration), token-generation timing lines (`print_timing` with prompt/eval/total times, token counts and tokens/second) and `serve-guard` lines are kept as inference usage evidence.
+- **upnp** — UPnP forwarding messages are kept when the message changes; identical repeated lines are suppressed.
+- **other services** (`node-observer`, `node-net`, `hw-reader`, model init) — low-volume lifecycle and error lines are kept; duplicate Compose warnings are collapsed.
+
+In addition, a status publisher thread polls `dendra-miner status --json` every 30 seconds and appends structured snapshot lines under `[minerhub] connection ...` and `[minerhub] usage ...` prefixes. Initial snapshots contain all connection and usage blocks; later polls append only blocks whose content changed, with a full snapshot refresh every five minutes:
+
+- **Connection blocks:** `identity` (miner ID, payout address, active/network node), `p2p` (advertised address, height, incoming/outgoing peers, process state), `registration`, `telemetry` (miner/node health, heartbeat, inventory and measurement acknowledgement counters), `capacity` (signed capacity report outcome/HTTP status) and `jobs.relay_poll` (last poll time and request count).
+- **Usage blocks:** `models` (wanted/planned/declared models and in-force embedder/judge roles), `engine`, `hardware` (card count, engine speed, report outcome), `presence` (availability proof result/probe seconds/height), `jobs`, `judge`, `reveal` and `disk` (free space and floor status).
+
+ANSI colour codes are stripped from raw lines, and the follower terminates cleanly (including its Compose child process) when Dendra is stopped or the follower receives SIGTERM/SIGINT. The log file is append-only; the Dashboard tail displays the most recent portion.
 
 ### Pools and auto-selection
 
@@ -625,6 +644,7 @@ minerhub/
   manager.py            Single-GPU state machine, lock, start/stop/switch
   executor.py           Process spawn/run/terminate/alive abstractions
   runners.py            SRBMiner and Dendra runners
+  dendra_logs.py        Dendra Compose log streamer and status publisher
   state.py              Atomic state file and file locking
   thermal.py            Thermal throttle duty cycle
   gpu.py                NVML GPU statistics
@@ -645,8 +665,8 @@ minerhub/
     pages/              Dashboard, Coins, Pools, Portfolio, Send, Vault,
                         Wallet settings and Settings pages
 tests/                  Pytest suite covering config, GUI, vault, send,
-                        process control, pools, power, thermal, wallets
-                        and automatic updates
+                        process control, pools, power, thermal, wallets,
+                        automatic updates and Dendra log streaming
 windows/
   MinerHub.spec         PyInstaller onedir spec (Windows/ Linux)
   build.ps1             Windows virtualenv + PyInstaller build script
@@ -661,7 +681,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 197 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, pool parsing/evaluation, power/energy storage and thermal throttling, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, and update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 202 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, pool parsing/evaluation, power/energy storage and thermal throttling, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, and update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries, and builds both `MinerHub.exe` (windowed GUI) and `MinerHubVault.exe` (console helper). The Linux AppImage uses the same spec output in an AppDir with an `AppRun` wrapper and desktop entry.
 
@@ -671,7 +691,7 @@ The Windows PyInstaller spec bundles `assets/`, `LICENSE`, PySide6, cryptography
 - Dendra mining depends on the official `dendra-network` kit, `bash` and Docker Compose; it is designed for Linux-style environments and is not expected to run natively on Windows.
 - In-app sending is implemented only for Ethereum Classic (ETC) and Dendra (DNDR). All other coins must use their official wallets for transfers.
 - The `temp_limit_c` setting is stored and displayed, but the current thermal guard uses fixed 70 °C pause and 60 °C resume thresholds. There is currently no automatic crash-restart counter or auto-stop on application close.
-- Closing the GUI does not stop a running miner. Stop it explicitly from the Dashboard, Coins page or CLI.
+- Closing the GUI does not stop a running miner. Stop it explicitly from the Dashboard, Coins page or CLI. The Dendra log follower is detached, so it keeps capturing while the miner runs even if the GUI closes; stopping Dendra terminates it.
 - Xelis and Zano public balance lookup is intentionally unavailable; Dendra has no configured AUD price source.
 - The vault has no password recovery, password-change UI, export/import or multi-user vault support. A single vault path is used per machine.
 - Automatic update installation only runs in packaged builds (the Linux AppImage and frozen Windows builds). Source checkouts can check for updates and open the release page but do not replace their own source files. The AppImage must be writable by the current user; the Windows application folder (or its parent for ZIP updates) must be writable, and Windows updates require Windows PowerShell and may inherit the current elevation level.

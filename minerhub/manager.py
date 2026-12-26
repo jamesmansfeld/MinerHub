@@ -241,11 +241,32 @@ class MiningManager:
         state = self._load_state()
         coins: list[CoinStatus] = []
         running: list[str] = []
+        follow_needed: list[str] = []
         for coin_id, coin in self.coins.items():
-            status = self._coin_status(coin, state["coins"].get(coin_id), state)
+            entry = state["coins"].get(coin_id)
+            status = self._coin_status(coin, entry, state)
             coins.append(status)
             if status.running:
                 running.append(coin_id)
+                if isinstance(self.runners[coin_id], DendraRunner) and isinstance(entry, dict):
+                    follow_needed.append(coin_id)
+        if follow_needed:
+            try:
+                with self._locked():
+                    fresh = self._load_state()
+                    changed = False
+                    for coin_id in follow_needed:
+                        entry = fresh["coins"].get(coin_id)
+                        if not isinstance(entry, dict):
+                            continue
+                        updates = self.runners[coin_id].ensure_log_follower(entry)
+                        if updates:
+                            entry.update(updates)
+                            changed = True
+                    if changed:
+                        self._save_state(fresh)
+            except ManagerError:
+                pass
         warnings: list[str] = []
         if len(running) > 1:
             warnings.append(
@@ -378,6 +399,11 @@ class MiningManager:
                     ["More than one coin reports running (" + ", ".join(running) + "). Stop all coins first."],
                 )
             if coin.id in running:
+                entry = state["coins"].get(coin.id)
+                if isinstance(entry, dict):
+                    updates = self.runners[coin.id].ensure_log_follower(entry)
+                    if updates:
+                        entry.update(updates)
                 state["active_coin"] = coin.id
                 self._save_state(state)
                 return ActionResult(True, "start", coin.id, False, [f"{coin.name} is already running."])
@@ -452,6 +478,7 @@ class MiningManager:
                     False, "stop", coin.id, False, [f"Cannot confirm {coin.name} state: {exc}"]
                 )
             if not running:
+                runner.cleanup(entry)
                 state["coins"].pop(coin.id, None)
                 if state.get("active_coin") == coin.id:
                     state["active_coin"] = None

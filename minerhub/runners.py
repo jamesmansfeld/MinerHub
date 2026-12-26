@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import os
 import shlex
+import sys
 import time
 from dataclasses import dataclass
 from pathlib import Path
@@ -50,6 +51,12 @@ class Runner:
         raise NotImplementedError
 
     def probe(self) -> dict[str, Any] | None:
+        return None
+
+    def ensure_log_follower(self, entry: dict[str, Any] | None) -> dict[str, Any]:
+        return {}
+
+    def cleanup(self, entry: dict[str, Any] | None) -> None:
         return None
 
     @property
@@ -214,7 +221,22 @@ class DendraRunner(Runner):
         return self._compose_argv("ps", "--status", "running", "--quiet")
 
     def compose_status_argv(self) -> list[str]:
-        return self._compose_argv("exec", "miner", "dendra-miner", "status", "--json")
+        return self._compose_argv("exec", "-T", "miner", "dendra-miner", "status", "--json")
+
+    def log_follower_command(self) -> list[str]:
+        if getattr(sys, "frozen", False):
+            base = [sys.executable, "--dendra-log-follower"]
+        else:
+            base = [sys.executable, str(Path(__file__).resolve().with_name("dendra_logs.py"))]
+        return [
+            *base,
+            "--log-path",
+            str(self.log_path),
+            "--project",
+            self._project(),
+            "--cwd",
+            str(self._compose_cwd()),
+        ]
 
     def _run(self, argv: list[str], cwd: Path | None, timeout: float | None):
         try:
@@ -231,6 +253,46 @@ class DendraRunner(Runner):
                     handle.write("\n")
         except OSError:
             pass
+
+    def _start_log_follower(self) -> dict[str, Any]:
+        argv = self.log_follower_command()
+        try:
+            pid = self.executor.spawn(argv, cwd=self._compose_cwd())
+            ticks = self.executor.start_ticks(pid)
+        except (ExecutorError, OSError) as exc:
+            self._append_log(f"[minerhub] warning: Dendra live log stream failed to start: {exc}")
+            return {}
+        return {"log_follower_pid": pid, "log_follower_start_ticks": ticks}
+
+    def _stop_log_follower(self, entry: dict[str, Any] | None) -> None:
+        if not entry:
+            return
+        pid = entry.get("log_follower_pid")
+        if not pid:
+            return
+        try:
+            self.executor.terminate(
+                int(pid),
+                timeout=float(self.settings.stop_timeout_s),
+                start_ticks=entry.get("log_follower_start_ticks"),
+            )
+        except (ExecutorError, TypeError, ValueError):
+            pass
+
+    def ensure_log_follower(self, entry: dict[str, Any] | None) -> dict[str, Any]:
+        if not entry:
+            return {}
+        pid = entry.get("log_follower_pid")
+        if pid:
+            try:
+                if self.executor.alive(int(pid), entry.get("log_follower_start_ticks")):
+                    return {}
+            except (TypeError, ValueError):
+                pass
+        return self._start_log_follower()
+
+    def cleanup(self, entry: dict[str, Any] | None) -> None:
+        self._stop_log_follower(entry)
 
     def plan_start(self) -> list[PlannedCommand]:
         return [PlannedCommand(self.install_argv(True), cwd=self._kit_dir())]
@@ -278,15 +340,18 @@ class DendraRunner(Runner):
                     "Dendra installer finished but the miner container is not confirmed running."
                 )
             time.sleep(min(self.poll_interval_s, max(0.01, deadline - time.monotonic())))
-        return {
+        entry = {
             "runner": "dendra",
             "mode": "docker",
             "started_at": time.time(),
             "command": argv,
         }
+        entry.update(self._start_log_follower())
+        return entry
 
     def stop(self, entry: dict[str, Any] | None) -> list[PlannedCommand]:
         if not self.is_running(entry):
+            self._stop_log_follower(entry)
             return []
         argv = self.compose_stop_argv()
         self._append_log(f"[minerhub] stopping Dendra: {shlex.join(argv)}")
@@ -299,6 +364,7 @@ class DendraRunner(Runner):
             raise RunnerError(f"docker compose stop failed (exit {result.returncode}){detail}")
         if self.is_running(entry):
             raise RunnerError("Dendra containers are still running after docker compose stop.")
+        self._stop_log_follower(entry)
         return self.plan_stop(entry)
 
     def is_running(self, entry: dict[str, Any] | None) -> bool:
