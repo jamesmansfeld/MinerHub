@@ -35,7 +35,7 @@ MinerHub runs only official external miners and wallet tools. It does not contai
 
 ## Features
 
-- **Dashboard** with active coin, start/stop controls, PID, uptime, live miner log (including Dendra connection and usage streams), wallet balance/worth, GPU utilisation, VRAM, temperature, fan speed, power, cumulative energy and thermal-throttle status.
+- **Dashboard** with active coin, start/stop controls, accurate PID, uptime, "Mined this session" count, live miner log (including Dendra connection and usage streams), wallet balance/worth, GPU utilisation, VRAM, temperature, fan speed, power, cumulative energy and thermal-throttle status.
 - **Coins** page to add, edit, enable/disable and operate configured coins.
 - **Pools** page for choosing mining pools and estimating net returns.
 - **Portfolio** page showing public addresses, on-chain balances, AUD prices and total portfolio value.
@@ -301,6 +301,7 @@ Required fields for every coin are `id`, `name`, `ticker` and `runner`. Coin IDs
 - `state.json` — active coin and recorded running process/container metadata (PID, start ticks, start time, command).
 - `minerhub.lock` — inter-process file lock. On Linux this uses `fcntl.flock`; on Windows it uses `msvcrt.locking`.
 - `energy.json` — cumulative energy per coin in kWh.
+- `session_mined.json` — current-session wallet-balance baseline and accumulated mined amount per running coin.
 - `logs/<coin>.log` — miner output read by the Dashboard.
 - `logs/<coin>.console.log` — SRBMiner stdout/stderr capture.
 
@@ -357,6 +358,8 @@ Despite the class name `PearlRunner`, this runner handles every coin whose `runn
 - The configured SRBMiner binary exists and is executable.
 - The process stays alive for a short settle period (`0.15 s`) after spawning.
 
+The Dashboard/CLI PID for an SRBMiner coin is the direct spawned process PID. It is validated with the recorded start ticks before being reported, so a recycled PID is never shown as the miner. Uptime is calculated from the recorded start timestamp.
+
 The command shape is:
 
 ```text
@@ -385,6 +388,8 @@ bash <install_script>
 ```
 
 `--wallet` comes from the coin's saved Wallet settings address. `--no-auto-stake` keeps Dendra's automatic stake builder from holding mining income on the machine key: the on-chain payout address is aligned to the configured wallet address instead. The trade-off is that the required DNDR stake must be added manually before the chain deadline. If an existing Dendra installation still has a saved `auto-stake.json` policy, run `dendra-miner stake auto-stake off` once and restart the miner so the payout switches immediately.
+
+For Dendra, status uses `docker compose -p <project> ps --status running --quiet miner` so only the `miner` service counts as the running miner. The displayed PID is the host PID of that container's main process, read from `docker inspect --format '{{.State.Pid}}|{{.State.StartedAt}}'`, and uptime is derived from the container's `StartedAt` timestamp. Container restarts therefore show the new PID and a reset uptime instead of stale state-file values.
 
 The command runs inside the configured `dendra_kit` directory, and output is appended to the coin log. Running state is confirmed with:
 
@@ -487,6 +492,16 @@ The `temp_limit_c` setting in `settings.yaml` is validated and displayed in Sett
 ### Dry-run mode and autostart
 
 Dry-run mode is stored in `settings.yaml` (`dry_run: true` by default). In dry-run mode, start/stop/switch return `ActionResult` messages and planned commands without spawning or terminating processes. The CLI can override it with `--dry-run` or `--live`; the GUI shows a `DRY-RUN` badge in the header while dry-run is active. No `LIVE` badge is shown in normal mode.
+
+### Session mined counter
+
+The Dashboard status line shows `Mined this session: <amount> <ticker>` to the right of uptime. The counter is based on observed increases in the configured wallet balance for the running coin and is persisted in `<state_dir>/session_mined.json`:
+
+- The first observed balance for a new session becomes the baseline and displays `0`.
+- Any later increase adds to the session total; a decrease (for example a withdrawal) resets the baseline to the lower balance without reducing the accumulated mined total.
+- A new session key (`PID:started_at`) resets the counter, so restarting a miner or a Dendra container starts from zero.
+- Stopping a coin removes its session record and the Dashboard shows `—`.
+- Because it tracks the configured wallet address, it is the actual balance increase credited to that address, not an estimate of pending pool rewards; a pool or network payout may take time to appear.
 
 ### Update log pop-up
 
@@ -608,7 +623,7 @@ The helper `send_dendra_from_vault` then:
 
 ### Dashboard
 
-Shows the selected/active coin, state badge, PID, uptime, log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. Only coins with a configured receiving address appear in the selector.
+Shows the selected/active coin, state badge, PID, uptime, `Mined this session` count and live miner log path, coin selector, Start/Stop buttons, wallet balance and AUD worth, GPU usage/VRAM/temperature/fans/power, cumulative kWh for the coin, thermal-throttle notice and an auto-refreshing live log tail. The PID is the spawn PID for SRBMiner coins and the host PID of the Dendra container main process for Dendra; uptime uses the Dendra container `StartedAt` time. Only coins with a configured receiving address appear in the selector.
 
 ### Coins
 
@@ -653,6 +668,7 @@ minerhub/
   runners.py            SRBMiner and Dendra runners
   dendra_logs.py        Dendra Compose log streamer and status publisher
   state.py              Atomic state file and file locking
+  session.py            Per-session observed wallet increase tracker
   thermal.py            Thermal throttle duty cycle
   gpu.py                NVML GPU statistics
   power.py              nvidia-smi power sampling and energy store
@@ -689,7 +705,7 @@ Run the test suite from the repository root with the project virtual environment
 QT_QPA_PLATFORM=offscreen .venv/bin/python -m pytest -q
 ```
 
-The suite currently has 207 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, pool parsing/evaluation, power/energy storage and thermal throttling, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
+The suite currently has 212 passing tests. Tests cover configuration validation, CLI behavior, GUI pages, dry-run/live manager actions, process lifecycle, Dendra container PID/start-time resolution, pool parsing/evaluation, power/energy storage and thermal throttling, session mined-balance tracking, wallet validation and balance/price parsing, vault encryption/tamper detection, ETC/Dendra transaction helpers, Dendra log filtering/status summaries/follower lifecycle, update versioning, asset selection, checksum/size verification, AppImage replacement, Windows staging and helper commands, and one-time update-log selection/formatting. Tests that require Qt run headless with `QT_QPA_PLATFORM=offscreen`.
 
 The Windows PyInstaller spec bundles `assets/`, `LICENSE`, PySide6, cryptography and Ethereum signing libraries, and builds both `MinerHub.exe` (windowed GUI) and `MinerHubVault.exe` (console helper). The Linux AppImage uses the same spec output in an AppDir with an `AppRun` wrapper and desktop entry.
 

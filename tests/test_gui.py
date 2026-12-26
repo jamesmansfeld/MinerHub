@@ -384,6 +384,59 @@ def test_live_mode_hides_badge(qapp, windows, tmp_path):
     assert window.mode_badge.text() == "DRY-RUN"
 
 
+def test_dashboard_mined_this_session_counter_and_pid(qapp, windows, tmp_path):
+    from decimal import Decimal
+
+    window = windows(tmp_path)
+    dashboard = window.dashboard
+    window._status_timer.stop()
+    started = time.time() - 5.0
+    report = StatusReport(
+        dry_run=False,
+        active_coin="pearl",
+        coins=[
+            CoinStatus(
+                id="pearl",
+                name="Pearl",
+                ticker="PRL",
+                runner="srbminer",
+                enabled=True,
+                running=True,
+                recorded=True,
+                active=True,
+                pid=424242,
+                started_at=started,
+                uptime_s=5.0,
+            )
+        ],
+    )
+    window.report = report
+    window.wallet_values = {
+        "pearl": WalletValue(
+            coin_id="pearl",
+            address=window.manager.coins["pearl"].wallet,
+            balance=Decimal("10"),
+        )
+    }
+    dashboard.update_status(report)
+    dashboard.update_wallets(window.wallet_values)
+    window._refresh_session_mined()
+    assert "PID: 424242" in dashboard.status_line.text()
+    assert "Mined this session: 0.00000000 PRL" in dashboard.status_line.text()
+
+    window.wallet_values = {
+        "pearl": WalletValue(
+            coin_id="pearl",
+            address=window.manager.coins["pearl"].wallet,
+            balance=Decimal("12.5"),
+        )
+    }
+    dashboard.update_wallets(window.wallet_values)
+    window._refresh_session_mined()
+    assert "Mined this session: 2.50000000 PRL" in dashboard.status_line.text()
+    assert "Uptime:" in dashboard.status_line.text()
+
+
 def test_update_button_detects_release_and_auto_installs(qapp, windows, tmp_path):
     window = windows(tmp_path)
     window._can_install_updates = True

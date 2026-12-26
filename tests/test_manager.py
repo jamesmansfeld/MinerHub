@@ -282,6 +282,22 @@ def test_dendra_start_not_confirmed(tmp_path):
     assert run_calls(ex)
 
 
+def test_dendra_status_reports_container_pid_and_start_time(tmp_path):
+    manager, ex, _, _ = make_manager(tmp_path)
+    ex.docker_pid = 7500
+    assert manager.start("dendra").ok
+    report = manager.status()
+    status = next(coin for coin in report.coins if coin.id == "dendra")
+    assert status.running is True
+    assert status.pid == 7500
+    assert status.started_at is not None
+    assert status.uptime_s is not None and status.uptime_s >= 0
+    ex.docker_pid = 7600
+    report = manager.status()
+    status = next(coin for coin in report.coins if coin.id == "dendra")
+    assert status.pid == 7600
+
+
 def test_dry_run_has_no_side_effects(tmp_path):
     manager, ex, binary, _ = make_manager(tmp_path, dry_run=True)
     result = manager.start("pearl")

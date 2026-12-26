@@ -44,6 +44,7 @@ class DashboardPage(QWidget):
         self._gpu_stats: GpuStats | None = None
         self.gpu_power_w: float | None = None
         self.energy_totals: dict[str, float] = {}
+        self.session_mined_values: dict[str, object] = {}
         self._build()
         self.log_timer = QTimer(self)
         self.log_timer.setInterval(500)
@@ -77,7 +78,13 @@ class DashboardPage(QWidget):
         name_row.addWidget(self.state_badge, 0, Qt.AlignmentFlag.AlignVCenter)
         name_row.addStretch(1)
         left.addLayout(name_row)
-        self.status_line = label("State: stopped    PID: —    Uptime: —", "MutedText")
+        self.status_line = label(
+            "State: stopped    PID: —    Uptime: —    Mined this session: —", "MutedText"
+        )
+        self.status_line.setToolTip(
+            "Mined this session is the observed increase in the configured wallet balance "
+            "since the current miner session started."
+        )
         left.addWidget(self.status_line)
         self.log_path_label = label("Log: —", "Hint")
         self.log_path_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
@@ -263,6 +270,16 @@ class DashboardPage(QWidget):
         self.energy_totals = dict(totals)
         self._update_energy_label()
 
+    def update_session_mined(self, values: dict[str, object]) -> None:
+        self.session_mined_values = dict(values)
+        self._update_display()
+
+    def _session_mined_text(self, coin) -> str:
+        value = self.session_mined_values.get(coin.id)
+        if value is None:
+            return "—"
+        return f"{format_crypto(value, crypto_decimals(coin))} {coin.ticker}"
+
     def _update_energy_label(self) -> None:
         coin = self._selected_coin()
         if coin is None:
@@ -319,8 +336,10 @@ class DashboardPage(QWidget):
         else:
             self.state_badge.set_state("stopped", "STOPPED")
         pid = str(status.pid) if status.pid else "—"
+        mined = self._session_mined_text(coin)
         self.status_line.setText(
             f"State: {status.state}    PID: {pid}    Uptime: {format_uptime(status.uptime_s)}"
+            f"    Mined this session: {mined}"
         )
         log_path = self.main.manager.settings.log_dir / f"{coin.id}.log"
         self.log_path_label.setText(f"Log: {log_path}")

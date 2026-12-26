@@ -95,6 +95,8 @@ class FakeExecutor:
         self.processes: dict[int, int] = {}
         self.next_pid = 4000
         self.docker_running = False
+        self.docker_pid = 7500
+        self.docker_started_at = "2026-12-26T10:00:00.123456789Z"
         self.ps_error: str | None = None
         self.stop_leaves_running = False
         self.fail_stop_pids: set[int] = set()
@@ -139,6 +141,10 @@ class FakeExecutor:
     def run(self, argv, cwd=None, timeout=None, env=None) -> CommandResult:
         args = [str(item) for item in argv]
         self.calls.append(("run", args, str(cwd) if cwd is not None else None))
+        if args[:2] == ["docker", "inspect"]:
+            if self.docker_running:
+                return CommandResult(args, 0, f"{self.docker_pid}|{self.docker_started_at}\n", "")
+            return CommandResult(args, 1, "", "No such object")
         if args[:2] == ["docker", "compose"]:
             if self.ps_error is not None and "ps" in args:
                 return CommandResult(args, 1, "", self.ps_error)

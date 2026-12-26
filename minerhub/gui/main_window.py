@@ -30,6 +30,7 @@ from ..updater import UpdatePlan, UpdateResult
 from ..gpu import GpuStats, read_gpu_stats
 from ..manager import ActionResult, ManagerError, MiningManager, StatusReport
 from ..power import EnergyStore, sample_nvidia_smi_power
+from ..session import SessionMinedStore
 from ..thermal import ThermalThrottle, pause_process_group, resume_process_group
 from ..theme import app_icon, svg_pixmap
 from ..vault import VaultClient
@@ -85,6 +86,10 @@ class MainWindow(QMainWindow):
         self.pool_evaluations: dict[str, pools.PoolEvaluation] = {}
         self._pools_busy = False
         self.energy_store = EnergyStore(self.manager.settings.resolved_state_dir / "energy.json")
+        self.session_mined = SessionMinedStore(
+            self.manager.settings.resolved_state_dir / "session_mined.json"
+        )
+        self.session_mined_values: dict[str, Any] = {}
         self.thermal = ThermalThrottle(
             pause_fn=pause_process or pause_process_group,
             resume_fn=resume_process or resume_process_group,
@@ -520,10 +525,41 @@ class MainWindow(QMainWindow):
         self._apply_mode(report.dry_run)
         for page in self.pages:
             page.update_status(report)
+        self._refresh_session_mined()
 
     def _status_failed(self, message: str) -> None:
         self._status_busy = False
         self.dashboard.show_status_error(f"Status error: {message}")
+
+    def _session_key(self, status) -> str | None:
+        if status is None or status.pid is None:
+            return None
+        started = status.started_at
+        if started is None and status.uptime_s is not None:
+            started = time.time() - status.uptime_s
+        if started is None:
+            return None
+        return f"{status.pid}:{float(started):.3f}"
+
+    def _refresh_session_mined(self) -> None:
+        values: dict[str, Any] = {}
+        keep: set[str] = set()
+        if self.report is not None:
+            for status in self.report.coins:
+                if not status.running:
+                    continue
+                keep.add(status.id)
+                session_key = self._session_key(status)
+                if session_key is None:
+                    continue
+                wallet = self.wallet_values.get(status.id)
+                balance = wallet.balance if wallet is not None else None
+                mined = self.session_mined.sync(status.id, session_key, balance)
+                if mined is not None:
+                    values[status.id] = mined
+        self.session_mined.prune(keep)
+        self.session_mined_values = values
+        self.dashboard.update_session_mined(values)
 
     def _set_busy(self, busy: bool) -> None:
         for page in self.pages:
@@ -548,6 +584,7 @@ class MainWindow(QMainWindow):
         self._wallet_busy = False
         self.wallet_values = values
         self._notify_wallets()
+        self._refresh_session_mined()
         if self._wallet_refresh_pending:
             self._wallet_refresh_pending = False
             self.refresh_wallets(force=True)
@@ -564,6 +601,7 @@ class MainWindow(QMainWindow):
             )
         self.wallet_values = values
         self._notify_wallets()
+        self._refresh_session_mined()
         if self._wallet_refresh_pending:
             self._wallet_refresh_pending = False
             self.refresh_wallets(force=True)

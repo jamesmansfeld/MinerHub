@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import datetime as dt
 import json
 import os
+import re
 import shlex
 import sys
 import time
@@ -15,6 +17,22 @@ from .executor import ExecutorError, SystemExecutor, read_tail
 
 class RunnerError(Exception):
     pass
+
+
+def _parse_rfc3339(value: str) -> float | None:
+    match = re.match(
+        r"^(\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2})(\.\d+)?(Z|[+-]\d{2}:\d{2})$",
+        value.strip(),
+    )
+    if not match:
+        return None
+    base = match.group(1)
+    fraction = (match.group(2) or "")[:7]
+    zone = "+00:00" if match.group(3) == "Z" else match.group(3)
+    try:
+        return dt.datetime.fromisoformat(base + fraction + zone).timestamp()
+    except ValueError:
+        return None
 
 
 @dataclass(frozen=True)
@@ -58,6 +76,20 @@ class Runner:
 
     def cleanup(self, entry: dict[str, Any] | None) -> None:
         return None
+
+    def process_info(self, entry: dict[str, Any] | None) -> tuple[int | None, float | None]:
+        if not entry:
+            return None, None
+        pid = entry.get("pid")
+        started = entry.get("started_at")
+        pid_value = None
+        if pid is not None:
+            try:
+                pid_value = int(pid)
+            except (TypeError, ValueError):
+                pid_value = None
+        started_value = float(started) if isinstance(started, (int, float)) else None
+        return pid_value, started_value
 
     @property
     def log_path(self) -> Path:
@@ -219,7 +251,7 @@ class DendraRunner(Runner):
         return self._compose_argv("stop")
 
     def compose_ps_argv(self) -> list[str]:
-        return self._compose_argv("ps", "--status", "running", "--quiet")
+        return self._compose_argv("ps", "--status", "running", "--quiet", "miner")
 
     def compose_status_argv(self) -> list[str]:
         return self._compose_argv("exec", "-T", "miner", "dendra-miner", "status", "--json")
@@ -374,7 +406,50 @@ class DendraRunner(Runner):
             tail = result.tail()
             detail = f": {tail}" if tail else ""
             raise RunnerError(f"cannot confirm Dendra container state{detail}")
-        return bool(result.stdout.strip())
+        container_ids = [line.strip() for line in result.stdout.splitlines() if line.strip()]
+        self._last_container_id = container_ids[0] if container_ids else None
+        return bool(container_ids)
+
+    def _miner_container_id(self) -> str | None:
+        cached = getattr(self, "_last_container_id", None)
+        if cached:
+            return cached
+        result = self._run(self.compose_ps_argv(), self._compose_cwd(), timeout=15)
+        if result.returncode != 0:
+            return None
+        for line in result.stdout.splitlines():
+            if line.strip():
+                return line.strip()
+        return None
+
+    def process_info(self, entry: dict[str, Any] | None) -> tuple[int | None, float | None]:
+        fallback = super().process_info(entry)
+        try:
+            container_id = self._miner_container_id()
+            if not container_id:
+                return fallback
+            result = self._run(
+                [
+                    "docker",
+                    "inspect",
+                    "--format",
+                    "{{.State.Pid}}|{{.State.StartedAt}}",
+                    container_id,
+                ],
+                self._compose_cwd(),
+                timeout=15,
+            )
+            if result.returncode != 0:
+                return fallback
+            line = next((item.strip() for item in result.stdout.splitlines() if item.strip()), "")
+            pid_text, separator, started_text = line.partition("|")
+            pid = int(pid_text)
+            if pid <= 1:
+                return fallback
+            started = _parse_rfc3339(started_text) if separator else None
+            return pid, started
+        except (RunnerError, ValueError):
+            return fallback
 
     def probe(self) -> dict[str, Any] | None:
         try:

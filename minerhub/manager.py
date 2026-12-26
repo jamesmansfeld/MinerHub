@@ -54,6 +54,7 @@ class CoinStatus:
     recorded: bool
     active: bool
     pid: int | None = None
+    started_at: float | None = None
     uptime_s: float | None = None
     error: str | None = None
     detail: dict[str, Any] | None = None
@@ -78,6 +79,7 @@ class CoinStatus:
             "recorded": self.recorded,
             "active": self.active,
             "pid": self.pid,
+            "started_at": self.started_at,
             "uptime_s": self.uptime_s,
             "error": self.error,
             "detail": self.detail,
@@ -216,11 +218,16 @@ class MiningManager:
         except RunnerError as exc:
             error = str(exc)
         pid = None
+        started = None
         uptime = None
-        if running and entry:
-            pid = entry.get("pid")
-            started = entry.get("started_at")
-            if isinstance(started, (int, float)):
+        if running:
+            try:
+                pid, started = runner.process_info(entry)
+            except RunnerError:
+                pid, started = None, None
+            if started is None and entry and isinstance(entry.get("started_at"), (int, float)):
+                started = float(entry["started_at"])
+            if started is not None:
                 uptime = max(0.0, time.time() - float(started))
         return CoinStatus(
             id=coin.id,
@@ -232,6 +239,7 @@ class MiningManager:
             recorded=entry is not None,
             active=state.get("active_coin") == coin.id,
             pid=pid,
+            started_at=started,
             uptime_s=uptime,
             error=error,
             detail=detail,
